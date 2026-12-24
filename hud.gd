@@ -8,6 +8,7 @@ var touches := {}
 var stick_touch := -1
 var stick_start := Vector2.ZERO
 var knob: Control
+var map: Control
 
 signal pressed(name: String)
 
@@ -19,6 +20,32 @@ class Ring extends Control:
 		draw_arc(c, 100, 0, TAU, 48, Color(1, 1, 1, 0.35), 3.0)
 		draw_circle(c + offset, 42, Color(0.2, 0.26, 0.38, 0.95))
 		draw_arc(c + offset, 42, 0, TAU, 32, Color("ffd54f"), 3.0)
+
+class MiniMap extends Control:
+	var road := PackedVector2Array()
+	var dots := []   # [posisi, warna, aku]
+	var low := Vector2.ZERO
+	var k := 1.0
+	func setup(points: PackedVector2Array):
+		var high = points[0]
+		low = points[0]
+		for p in points:
+			low = low.min(p)
+			high = high.max(p)
+		k = minf((size.x - 20) / (high.x - low.x), (size.y - 20) / (high.y - low.y))
+		road.clear()
+		for p in points:
+			road.append((p - low) * k + Vector2(10, 10))
+		road.append(road[0])
+	func _draw():
+		if road.is_empty():
+			return
+		draw_polyline(road, Color(0, 0, 0, 0.6), 9.0)
+		draw_polyline(road, Color(1, 1, 1, 0.85), 3.0)
+		for d in dots:
+			var at = (d[0] - low) * k + Vector2(10, 10)
+			draw_circle(at, 8.0 if d[2] else 6.0, Color.WHITE if d[2] else Color.BLACK)
+			draw_circle(at, 5.5 if d[2] else 4.5, d[1])
 
 class Btn extends Control:
 	var glyph := ""
@@ -53,6 +80,11 @@ func _ready():
 	knob.position = Vector2(40, view.y - 250)
 	knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(knob)
+	map = MiniMap.new()
+	map.size = Vector2(220, 170)
+	map.position = Vector2(view.x - 240, 12)
+	map.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(map)
 	for d in [["SKILL", "triangle", Color("66bb6a"), Vector2(230, 340)], ["ITEM", "circle", Color("ef5350"), Vector2(130, 225)],
 			["DRIFT", "square", Color("f06292"), Vector2(330, 225)], ["REM", "cross", Color("42a5f5"), Vector2(230, 130)]]:
 		var b = Btn.new()

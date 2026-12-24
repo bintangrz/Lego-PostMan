@@ -9,7 +9,7 @@ const WALL = 11.0   # batas terluar (di luar aspal mobil melambat)
 const STEP = 3.0
 
 const LIST = [
-	{"name": "Pantai & Pelabuhan", "ground": "e9d29a", "road": "5d6168", "curb": "e53935", "sky": "8fd3ff", "light": 1.0,
+	{"name": "Pantai & Pelabuhan", "ground": "d2b06a", "road": "5d6168", "curb": "e53935", "sky": "8fd3ff", "light": 1.0,
 		"points": [[0, 0], [60, 0], [92, -22], [88, -62], [52, -72], [30, -48], [0, -60], [-42, -78], [-72, -50], [-60, -10]]},
 	{"name": "Gurun Piramida", "ground": "d9a55b", "road": "8d6e4f", "curb": "fff3e0", "sky": "ffd9a0", "light": 1.05,
 		"points": [[0, 0], [70, 0], [100, -30], [78, -58], [40, -40], [8, -64], [30, -98], [-10, -112], [-58, -90], [-70, -40], [-46, -6]]},
@@ -22,9 +22,11 @@ const LIST = [
 var points := PackedVector2Array()
 var normals := PackedVector2Array()
 var info := {}
+var index := 0
 
-func build(index: int) -> void:
-	info = LIST[index]
+func build(idx: int) -> void:
+	index = idx
+	info = LIST[idx]
 	_sample(info["points"])
 	_environment()
 	var deco = Node3D.new()
@@ -32,6 +34,7 @@ func build(index: int) -> void:
 	_ground(deco, index)
 	_road(deco)
 	_scenery(deco, index)
+	_extras(deco)
 	Batch.merge(deco)
 
 func _sample(raw: Array) -> void:
@@ -83,29 +86,76 @@ func at(s: float, side: float = 0.0) -> Vector2:
 	var f := s - floorf(s)
 	return points[i].lerp(points[j], f) + normals[i].lerp(normals[j], f) * side
 
+const LOOK = [
+	{"top": "1e6fd9", "horizon": "bfe9ff", "sun": "fff0cf", "g2": "e6c98a"},
+	{"top": "3b6fc4", "horizon": "ffc98a", "sun": "ffd9a0", "g2": "c08a45"},
+	{"top": "2a7f9e", "horizon": "c9efd8", "sun": "fff6d8", "g2": "5a9a45"},
+	{"top": "03061a", "horizon": "3a2a6e", "sun": "9fb4ff", "g2": "2b3040"},
+]
+
 func _environment() -> void:
+	var look = LOOK[index]
 	var env = WorldEnvironment.new()
 	var e = Environment.new()
-	e.background_mode = Environment.BG_COLOR
-	e.background_color = Color(info["sky"])
+	var sky = Sky.new()
+	var sm = ProceduralSkyMaterial.new()
+	sm.sky_top_color = Color(look["top"])
+	sm.sky_horizon_color = Color(look["horizon"])
+	sm.ground_horizon_color = Color(look["horizon"])
+	sm.ground_bottom_color = Color(info["ground"]).darkened(0.5)
+	sky.sky_material = sm
+	sky.radiance_size = Sky.RADIANCE_SIZE_32
+	e.background_mode = Environment.BG_SKY
+	e.sky = sky
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color("aebbd6")
-	e.ambient_light_energy = 0.4 if info["light"] > 0.5 else 0.8
+	e.ambient_light_color = Color("9db4e0")
+	e.ambient_light_energy = 0.42 if info["light"] > 0.5 else 0.75
+	e.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	e.fog_enabled = true
-	e.fog_light_color = Color(info["sky"])
-	e.fog_density = 0.004
+	e.fog_light_color = Color(look["horizon"])
+	e.fog_density = 0.0025
+	e.fog_sky_affect = 0.0
+	e.glow_enabled = true  # hanya dipakai di grafik Tinggi
+	e.glow_intensity = 0.5
+	e.adjustment_enabled = true
+	e.adjustment_saturation = 1.18
+	e.adjustment_contrast = 1.06
 	env.environment = e
 	add_child(env)
 	var sun = DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-55, -30, 0)
-	sun.light_energy = info["light"] * 0.65
+	sun.rotation_degrees = Vector3(-42, -35, 0)
+	sun.light_color = Color(look["sun"])
+	sun.light_energy = info["light"] * 0.75
 	sun.shadow_enabled = true
 	add_child(sun)
 
-func _ground(deco: Node3D, index: int) -> void:
-	Lego.brick(deco, Vector3(5, -0.55, -50), Vector3(280, 1, 230), Color(info["ground"]), false)
-	if index == 0:  # laut di sisi utara
-		Lego.brick(deco, Vector3(5, -0.02, -175), Vector3(280, 0.1, 160), Color("1e88e5"), false)
+# Tekstur bintik halus supaya tanah dan aspal tidak polos
+func _speckle(a: Color, b: Color, freq: float) -> StandardMaterial3D:
+	var noise = FastNoiseLite.new()
+	noise.frequency = freq
+	noise.fractal_octaves = 3
+	var img = noise.get_seamless_image(128, 128)
+	img.convert(Image.FORMAT_RGB8)
+	for y in 128:
+		for x in 128:
+			img.set_pixel(x, y, a.lerp(b, clampf((img.get_pixel(x, y).r - 0.35) * 2.2, 0.0, 1.0)))
+	img.generate_mipmaps()
+	var m = StandardMaterial3D.new()
+	m.albedo_texture = ImageTexture.create_from_image(img)
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = true
+	m.uv1_scale = Vector3.ONE * 0.06
+	m.roughness = 0.9
+	return m
+
+func _ground(deco: Node3D, idx: int) -> void:
+	var g = Lego.brick(deco, Vector3(5, -0.55, -50), Vector3(280, 1, 230), Color(info["ground"]), false)
+	g.material_override = _speckle(Color(info["ground"]), Color(LOOK[idx]["g2"]), 0.03)
+	if idx == 0:  # laut di sisi utara, buih di tepi pantai
+		var sea = Lego.brick(deco, Vector3(5, -0.02, -175), Vector3(280, 0.1, 160), Color("1e88e5"), false)
+		sea.material_override = _speckle(Color("1976d2"), Color("4fc3f7"), 0.06)
+		for k in 70:
+			Lego.brick(deco, Vector3(-135 + k * 4.0, 0.06, -95.0 - sin(k * 0.7) * 1.2), Vector3(3.2, 0.05, 0.9), Color("ffffff"), false)
 
 func _strip(st: SurfaceTool, i: int, from_side: float, to_side: float, y: float) -> void:
 	var j := (i + 1) % points.size()
@@ -122,6 +172,9 @@ func _ribbon(deco: Node3D, st: SurfaceTool, color: Color) -> void:
 	mi.mesh = st.commit()
 	var m = StandardMaterial3D.new()
 	m.albedo_color = color
+	m.roughness = 0.85
+	if color == Color(info["road"]):
+		m = _speckle(color.darkened(0.12), color.lightened(0.1), 0.25)
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mi.material_override = m
 	add_child(mi)
@@ -210,4 +263,125 @@ func _scenery(deco: Node3D, index: int) -> void:
 				var tall := rng.randf_range(5.0, 16.0)
 				Lego.brick(deco, at3 + Vector3(0, tall / 2, 0), Vector3(5, tall, 5), [Color("263252"), Color("37364f"), Color("1f3a4d")][rng.randi() % 3], false)
 				for floor_i in int(tall / 2.5):
-					Lego.brick(deco, at3 + Vector3(0, 1.6 + floor_i * 2.5, 2.55), Vector3(3.6, 0.7, 0.1), [Color("ffe082"), Color("80deea"), Color("f48fb1")][rng.randi() % 3], false, true)
+					var glass: Color = [Color("ffe082"), Color("80deea"), Color("f48fb1")][rng.randi() % 3]
+					var y := 1.6 + floor_i * 2.5
+					for face in [-2.55, 2.55]:
+						for w in [-1.2, 0.0, 1.2]:
+							Lego.brick(deco, at3 + Vector3(w, y, face), Vector3(0.7, 0.9, 0.1), glass, false, true)
+							Lego.brick(deco, at3 + Vector3(face, y, w), Vector3(0.1, 0.9, 0.7), glass, false, true)
+
+# ---------- hiasan pinggir lintasan ----------
+func _flat(deco: Node3D, pos: Vector3, size: Vector3, color: String, glow := false) -> MeshInstance3D:
+	return Lego.brick(deco, pos, size, Color(color), false, glow)
+
+func _free_spot(p: Vector2, gap: float) -> bool:
+	return points[nearest(p)].distance_to(p) > gap
+
+func _extras(deco: Node3D) -> void:
+	var rng = RandomNumberGenerator.new()
+	rng.seed = 500 + index
+	var n := points.size()
+	# tribun penonton dan bendera di dekat start
+	var t := tangent(0)
+	var yaw := atan2(t.x, t.y)
+	for side in [-1.0, 1.0]:
+		var base: Vector2 = points[3] + normals[3] * side * (WALL + 4.0)
+		if not _free_spot(base, WALL + 2.0):
+			continue
+		for row in 4:
+			var p: Vector2 = base + normals[3] * side * row * 1.3
+			_flat(deco, Vector3(p.x, 0.5 + row * 0.5, p.y), Vector3(1.3, 1.0 + row, 12), "90a4ae").rotation.y = yaw
+			for k in 9:
+				var q: Vector2 = p + t * (k * 1.25 - 5.0)
+				var y := 1.0 + row
+				_flat(deco, Vector3(q.x, y + 0.35, q.y), Vector3(0.6, 0.7, 0.6), ["e53935", "1e88e5", "43a047", "fdd835", "8e24aa"][rng.randi() % 5])
+				_flat(deco, Vector3(q.x, y + 0.9, q.y), Vector3(0.45, 0.4, 0.45), "f2c14e")
+		var roof: Vector2 = base + normals[3] * side * 2.0
+		_flat(deco, Vector3(roof.x, 7.0, roof.y), Vector3(6, 0.3, 13), "d32f2f").rotation.y = yaw
+	for i in range(0, n, 7):
+		var side := 1.0 if (i / 7) % 2 == 0 else -1.0
+		var p: Vector2 = points[i] + normals[i] * side * (WALL + 2.2)
+		if _free_spot(p, WALL + 1.0):
+			if index == 3:  # lampu jalan dan lingkaran cahaya
+				_flat(deco, Vector3(p.x, 3, p.y), Vector3(0.3, 6, 0.3), "546e7a")
+				_flat(deco, Vector3(p.x, 6.1, p.y), Vector3(1.0, 0.4, 1.0), "fff59d", true)
+				var q: Vector2 = points[i] + normals[i] * side * 3.5
+				_light_pool(q)
+			else:
+				_flat(deco, Vector3(p.x, 2.2, p.y), Vector3(0.18, 4.4, 0.18), "eceff1")
+				_flat(deco, Vector3(p.x, 4.0, p.y), Vector3(1.5, 0.9, 0.1), ["e53935", "1e88e5", "fdd835"][(i / 7) % 3]).rotation.y = atan2(tangent(i).x, tangent(i).y) + PI / 2
+	# papan panah dan tumpukan ban di tikungan tajam
+	for i in range(0, n, 4):
+		var turn := tangent(i).angle_to(tangent((i + 4) % n))
+		if absf(turn) < 0.4:
+			continue
+		var out := -signf(turn)
+		var p: Vector2 = points[i] + normals[i] * out * (WALL + 1.8)
+		if not _free_spot(p, WALL + 1.0):
+			continue
+		var a := atan2(tangent(i).x, tangent(i).y)
+		_flat(deco, Vector3(p.x, 1.8, p.y), Vector3(0.2, 1.6, 2.6), "fdd835").rotation.y = a
+		for k in [-0.55, 0.45]:
+			var q: Vector2 = p - normals[i] * out * 0.15 + tangent(i) * k
+			_flat(deco, Vector3(q.x, 1.8, q.y), Vector3(0.1, 1.2, 0.45), "212121").rotation.y = a
+		for h in 3:
+			Lego.cyl(deco, Vector3(p.x, 0.25 + h * 0.42, p.y) + Vector3(tangent(i).x, 0, tangent(i).y) * 2.0, 0.6, 0.4, Color("263238") if h != 1 else Color("fafafa"))
+	# awan atau bintang
+	for k in 26:
+		var p := Vector3(rng.randf_range(-170, 180), rng.randf_range(34, 60), rng.randf_range(-210, 100))
+		if index == 3:
+			for j in 6:
+				_flat(deco, p + Vector3(rng.randf_range(-20, 20), rng.randf_range(-6, 25), rng.randf_range(-20, 20)), Vector3.ONE * 0.45, "ffffff", true)
+		else:
+			for j in 4:
+				_flat(deco, p + Vector3(j * 4.0 - 6.0, rng.randf_range(-0.8, 1.6), rng.randf_range(-2, 2)), Vector3(rng.randf_range(5, 8), rng.randf_range(2, 3.5), rng.randf_range(4, 6)), "ffffff", true)
+	if index == 3:
+		Lego.sph(deco, Vector3(-60, 55, -190), 9.0, Color("fff8e1"), true)
+	# semak, batu, dan detail kecil
+	var bits = [["ef5350", "ffffff", "43a047"], ["a1673f", "c99a5b", "7a8b3a"], ["2e7d32", "66bb6a", "ec407a"], ["455a64", "29b6f6", "ec407a"]][index]
+	for k in 260:
+		var p := Vector2(rng.randf_range(-100, 120), rng.randf_range(-130, 24))
+		if not _free_spot(p, WALL + 1.6):
+			continue
+		var s := rng.randf_range(0.35, 1.1)
+		_flat(deco, Vector3(p.x, s * 0.3, p.y), Vector3(s, s * 0.6, s), bits[rng.randi() % 3])
+	# tengara tiap sirkuit
+	match index:
+		0:
+			for k in 9:
+				_flat(deco, Vector3(108, 1.5 + k * 3.0, -82), Vector3(6 - k * 0.3, 3, 6 - k * 0.3), "e53935" if k % 2 == 0 else "fafafa")
+			_flat(deco, Vector3(108, 29, -82), Vector3(3, 2.4, 3), "fff59d", true)
+			for k in 3:
+				var x := -50.0 + k * 55.0
+				_flat(deco, Vector3(x, 1, -115), Vector3(12, 2, 5), "6d4c41")
+				_flat(deco, Vector3(x, 6, -115), Vector3(0.5, 9, 0.5), "8d6e63")
+				_flat(deco, Vector3(x + 2.4, 6.5, -115), Vector3(4.4, 6, 0.2), "ffffff")
+		1:
+			for k in 9:
+				_flat(deco, Vector3(150, k * 3.0 + 1.5, -120), Vector3(54 - k * 6, 3, 54 - k * 6), "d9a25a")
+		2:
+			_flat(deco, Vector3(100, 14, -120), Vector3(30, 28, 14), "6d7a5a")
+			_flat(deco, Vector3(100, 14, -112.5), Vector3(8, 28, 1), "81d4fa", true)
+
+func _light_pool(p: Vector2) -> void:
+	var mi = MeshInstance3D.new()
+	var q = PlaneMesh.new()
+	q.size = Vector2(9, 9)
+	mi.mesh = q
+	if _pool == null:
+		var g = GradientTexture2D.new()
+		g.fill = GradientTexture2D.FILL_RADIAL
+		g.fill_from = Vector2(0.5, 0.5)
+		g.fill_to = Vector2(1.0, 0.5)
+		g.gradient = Gradient.new()
+		g.gradient.colors = PackedColorArray([Color(1.0, 0.85, 0.5, 0.45), Color(1.0, 0.85, 0.5, 0.0)])
+		_pool = StandardMaterial3D.new()
+		_pool.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_pool.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_pool.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		_pool.albedo_texture = g
+	mi.material_override = _pool
+	mi.position = Vector3(p.x, 0.08, p.y)
+	add_child(mi)
+
+var _pool: StandardMaterial3D

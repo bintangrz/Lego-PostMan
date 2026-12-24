@@ -284,6 +284,9 @@ func _begin(roster: Array, id: int):
 	hud = Hud.new()
 	ui.add_child(hud)
 	hud.pressed.connect(_pressed)
+	hud.map.setup(track.points)
+	for c in cars:
+		c.fancy = Gfx.level() > 0
 	state = "race"
 	countdown = 3.5
 	race_time = 0.0
@@ -548,8 +551,18 @@ func _move_things(delta: float):
 				if _is_host():
 					_hit(c.index)
 		if gone:
+			_burst(r["node"].position)
 			r["node"].queue_free()
 			rockets.erase(r)
+
+func _burst(at: Vector3):
+	for k in 12:
+		var bit = Lego.brick(world, at, Vector3.ONE * 0.45, Color("ff7043") if k % 2 == 0 else Color("ffd54f"), false, true)
+		var away = Vector3(cos(k * 0.53), 0.3 + (k % 3) * 0.4, sin(k * 0.53)) * 3.0
+		var t = bit.create_tween()
+		t.tween_property(bit, "position", at + away, 0.35)
+		t.parallel().tween_property(bit, "scale", Vector3.ZERO, 0.35)
+		t.tween_callback(bit.queue_free)
 
 func _snap_camera():
 	var c = cars[me]
@@ -562,6 +575,9 @@ func _camera(delta: float):
 	var f = c.forward()
 	var want = Vector3(c.pos.x - f.x * 9.0, 5.5, c.pos.y - f.y * 9.0)
 	cam.position = cam.position.lerp(want, 1.0 - exp(-7.0 * delta))
+	# pandangan melebar saat turbo, layar bergetar saat kena
+	cam.fov = lerpf(cam.fov, 68.0 + c.speed * 0.25 + (14.0 if c.boost > 0.0 else 0.0), 1.0 - exp(-5.0 * delta))
+	cam.h_offset = randf_range(-0.25, 0.25) if c.spin > 0.0 else 0.0
 	cam.look_at(Vector3(c.pos.x + f.x * 5.0, 1.0, c.pos.y + f.y * 5.0))
 
 func _order() -> Array:
@@ -576,6 +592,8 @@ func _hud():
 	var c = cars[me]
 	var lap = clampi(int(c.progress / track.size()) + 1, 1, LAPS)
 	info.text = "POSISI %d/%d    PUTARAN %d/%d    %02d:%02d" % [_order().find(c) + 1, cars.size(), lap, LAPS, int(race_time) / 60, int(race_time) % 60]
+	hud.map.dots = cars.map(func(o): return [o.pos, Color(Car.LIST[o.kind]["color"]), o.index == me])
+	hud.map.queue_redraw()
 	hud.set_text("ITEM", c.item if c.item != "" else "ITEM")
 	hud.set_text("SKILL", Car.LIST[c.kind]["skill"] if c.skill_cd <= 0.0 else "%d dtk" % ceili(c.skill_cd))
 

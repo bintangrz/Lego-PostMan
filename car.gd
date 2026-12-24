@@ -30,10 +30,14 @@ var jump := 0.0
 var ram := 0.0
 var drift_charge := 0.0
 var lane := 0.0      # untuk komputer
+var lean := 0.0
 var body: Node3D
 var wheels := []
 var bubble: MeshInstance3D
 var flame: Node3D
+var smoke: CPUParticles3D
+var sparks: CPUParticles3D
+var fancy := true
 
 func setup(k: int) -> void:
 	kind = k
@@ -42,7 +46,19 @@ func setup(k: int) -> void:
 	var t := Color(d["trim"])
 	body = Node3D.new()
 	add_child(body)
-	Lego.brick(body, Vector3(0, 0.6, 0), Vector3(1.7, 0.45, 3.0), c, true)
+	var paint := Lego.metal(c, false, 0.28)
+	paint.metallic = 0.25
+	Lego.brick_m(body, Vector3(0, 0.6, 0), Vector3(1.7, 0.45, 3.0), paint, true)
+	for x in [-0.95, 0.95]:
+		Lego.brick_m(body, Vector3(x, 0.62, 0), Vector3(0.3, 0.3, 1.1), paint)
+		for z in [-0.95, 0.95]:  # spatbor
+			Lego.brick_m(body, Vector3(x, 0.98, z), Vector3(0.5, 0.14, 0.95), paint)
+	Lego.brick(body, Vector3(0, 0.34, 0), Vector3(1.5, 0.14, 3.1), Color("263238"), false)
+	Lego.brick(body, Vector3(0, 1.3, 0.25), Vector3(1.1, 0.4, 0.06), Color("b3e5fc"), false).rotation.x = -0.4
+	Lego.brick(body, Vector3(0, 0.88, 0.95), Vector3(0.28, 0.05, 1.3), t, false)
+	for x in [-0.55, 0.55]:
+		Lego.cyl(body, Vector3(x * 0.8, 0.55, -1.62), 0.16, 0.35, Color("b0bec5"), false, Vector3(PI / 2, 0, 0))
+		Lego.brick(body, Vector3(x, 0.72, -1.52), Vector3(0.35, 0.18, 0.05), Color("ff1744"), false, true)
 	Lego.brick(body, Vector3(0, 0.95, 0.95), Vector3(1.3, 0.3, 0.9), c.lightened(0.1), false)
 	Lego.brick(body, Vector3(0, 0.62, 1.65), Vector3(1.9, 0.2, 0.4), t, false)
 	Lego.brick(body, Vector3(0, 1.45, -1.35), Vector3(1.9, 0.15, 0.55), t, false)
@@ -74,6 +90,35 @@ func setup(k: int) -> void:
 	for x in [-0.45, 0.45]:
 		Lego.brick(flame, Vector3(x, 0.6, -1.9), Vector3(0.35, 0.3, 0.8), Color("ff9800"), false, true)
 	flame.visible = false
+	smoke = _particles(Color(0.92, 0.92, 0.92, 0.7), 0.45, 20, 2.0)
+	sparks = _particles(Color("ffb300"), 0.22, 18, 5.0)
+
+func _particles(color: Color, size: float, amount: int, rise: float) -> CPUParticles3D:
+	var p = CPUParticles3D.new()
+	var mesh = BoxMesh.new()
+	mesh.size = Vector3.ONE * size
+	var m = StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = color
+	mesh.material = m
+	p.mesh = mesh
+	p.amount = amount
+	p.lifetime = 0.45
+	p.local_coords = false
+	p.direction = Vector3(0, 1, 0)
+	p.spread = 50.0
+	p.initial_velocity_min = rise * 0.5
+	p.initial_velocity_max = rise
+	p.gravity = Vector3(0, -3, 0)
+	var curve = Curve.new()
+	curve.add_point(Vector2(0, 1))
+	curve.add_point(Vector2(1, 0.1))
+	p.scale_amount_curve = curve
+	p.position = Vector3(0, 0.3, -1.5)
+	p.emitting = false
+	add_child(p)
+	return p
 
 func place(track, s: float, side: float) -> void:
 	pos = track.at(s, side)
@@ -105,6 +150,7 @@ func drive(delta: float, track, steer: float, brake: bool, drift: bool, scale: f
 		rate = 34.0 if (spin > 0.0 or brake) else 18.0
 	speed = move_toward(speed, top, rate * delta)
 	var grip := clampf(speed / 8.0, 0.0, 1.0)
+	lean = steer * grip
 	if spin <= 0.0:
 		yaw -= clampf(steer, -1.0, 1.0) * d["turn"] * (1.35 if drift else 1.0) * grip * delta
 	# drift lama = dorongan kecil saat dilepas
@@ -152,3 +198,7 @@ func animate(delta: float) -> void:
 		w.rotate_x(speed * delta / 0.45)
 	bubble.visible = shield > 0.0
 	flame.visible = boost > 0.0 or ram > 0.0
+	flame.scale.z = 1.0 + randf() * 0.5
+	smoke.emitting = fancy and speed > 10.0 and (drift_charge > 0.1 or spin > 0.0)
+	sparks.emitting = fancy and (boost > 0.0 or drift_charge > 0.8)
+	body.rotation.z = lerpf(body.rotation.z, -lean * 0.09, 1.0 - exp(-8.0 * delta))
