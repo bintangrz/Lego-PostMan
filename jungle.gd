@@ -139,6 +139,81 @@ static func build(w) -> void:
 	for p in [Vector3(-38, 1.2, -42), Vector3(-42, 0.6, -45), Vector3(-34, 0.6, -47), Vector3(-38, 0.6, -49)]:
 		w.add_stud(p, "gold")
 	w.add_stud(Vector3(-38, 3.4, -52), "blue")
+	# ---------- Rimba lebat: pohon tambahan, raksasa, batu, dan puing ----------
+	for p in [Vector3(-36, 0, 7.0), Vector3(-44, 0, 5.8), Vector3(-64, 0, 12), Vector3(-20, 0, 29),
+			Vector3(-68, 0, 22), Vector3(-84, 0, 10), Vector3(-92, 0, 22), Vector3(-74, 0, 30),
+			Vector3(-80, 0, 5.5), Vector3(-98, 0, 16), Vector3(-64, 0, -11), Vector3(-72, 0, -24),
+			Vector3(-38, 0, -19), Vector3(-66, 0, -42), Vector3(-56, 0, -58), Vector3(-74, 0, -52),
+			Vector3(-84, 0, -34), Vector3(-94, 0, -64), Vector3(-66, 0, -78), Vector3(-84, 0, -14),
+			Vector3(-24, 0, -42), Vector3(-70, 0, -8), Vector3(-90, 0, -46), Vector3(-50, 0, -80)]:
+		w.add_tree(p, rng.randf_range(2.8, 4.5), rng.randf() < 0.4)
+	# Pohon raksasa berakar banir (khas rimba Indiana Jones)
+	for g in [[-66, 30, 5.8], [-78, -26, 6.2], [-32, 30, 5.4], [-58, -62, 6.0], [-92, -8, 5.8]]:
+		var gp = Vector3(g[0], 0, g[1])
+		w.add_tree(gp, g[2], true)
+		for a in 6:
+			var ang = a * TAU / 6.0 + 0.3
+			var root = Lego.brick(w, gp + Vector3(cos(ang) * 1.25, 0.32, sin(ang) * 1.25), Vector3(0.42, 0.62, 1.5), Color("5d4037") if a % 2 == 0 else Color("4e342e"), false)
+			root.rotation.y = -ang + PI * 0.5
+			root.rotation.z = 0.32
+		# Sulur menjuntai dari kanopi
+		for k in 3:
+			var va = k * 2.1 + g[0] * 0.1
+			var vine = Lego.brick(w, gp + Vector3(cos(va) * 1.7, g[2] - 0.2 - k * 0.3, sin(va) * 1.7), Vector3(0.1, 2.2 + k * 0.5, 0.1), Color("2e7d32") if k % 2 == 0 else Color("33691e"), false)
+			Lego.brick(w, gp + Vector3(cos(va) * 1.7, g[2] - 1.4 - k * 0.3, sin(va) * 1.7), Vector3(0.32, 0.12, 0.32), Color("66bb6a"), false)
+	# Bebatuan berlumut & semak rimbun
+	for r in [[Vector3(-47, 0, 18), 2.2, 1.4, 1.8], [Vector3(-63, 0, 24), 1.8, 1.1, 2.0], [Vector3(-52, 0, -10), 2.0, 1.2, 1.6],
+			[Vector3(-68, 0, -34), 2.4, 1.5, 2.0], [Vector3(-40, 0, 30), 1.9, 1.0, 1.6], [Vector3(-22, 0, 9.0), 1.2, 0.7, 1.0],
+			[Vector3(-60, 0, -70), 2.2, 1.3, 1.8], [Vector3(-80, 0, 28), 2.6, 1.6, 2.2], [Vector3(-76, 0, -70), 2.0, 1.2, 1.8]]:
+		w.add_rock(r[0], r[1], r[2], r[3], r[0].x < -46, Color("78909c") if int(abs(r[0].z)) % 2 == 0 else Color("6d7f6a"))
+		Lego.cyl(w, r[0] + Vector3(0, r[2] * 0.96, 0), 0.55, 0.1, Color("558b2f"), false, Vector3.ZERO, 0.4, 0.55, 10)
+	for i in 26:
+		var bx = rng.randf_range(-66.0, -12.0)
+		var bz = rng.randf_range(-74.0, 30.0)
+		if (bz > -3.8 and bz < 3.8) or (bx > -50.0 and bx < -26.0 and bz > -59.0 and bz < -36.0) or (bx > -23.0 and bx < -13.0 and bz > 2.5 and bz < 8.0):
+			continue
+		w.add_bush(Vector3(bx, 0, bz), [Color("2e7d32"), Color("388e3c"), Color("1b5e20"), Color("43a047")][i % 4])
+	# Tumbuhan sungai: alang-alang & teratai di tepi air
+	for i in 16:
+		var rx = -68.0 + i * 3.3
+		var side = 1.0 if i % 2 == 0 else -1.0
+		var rz = 3.05 * side
+		if rx > -22.0 and rx < -14.0:
+			continue
+		for k in 3:
+			var reed = Lego.brick(w, Vector3(rx + k * 0.22, 0.45 + k * 0.08, rz + k * 0.1), Vector3(0.09, 0.9 + k * 0.16, 0.09), Color("558b2f") if k % 2 == 0 else Color("33691e"), false)
+			reed.rotation.z = (k - 1) * 0.14
+		Lego.brick(w, Vector3(rx + 0.2, 1.12, rz + 0.16), Vector3(0.15, 0.3, 0.15), Color("6d4c41"), false)
+		if i % 3 == 0:
+			Lego.cyl(w, Vector3(rx + 0.9, -0.92, rz - side * 0.55), 0.32, 0.03, Color("43a047"), false, Vector3.ZERO, -1.0, -1.0, 12)
+			Lego.sph(w, Vector3(rx + 0.95, -0.86, rz - side * 0.55), 0.11, Color("f8bbd0"), false, Vector3(1, 0.8, 1))
+	# Kemah penjelajah di utara sungai
+	var camp = Vector3(-19.5, 0, 19.5)
+	Lego.brick(w, camp + Vector3(0, 0.08, 0), Vector3(3.6, 0.16, 4.2), Color("bfa76f"), false)
+	Lego.prism(w, camp + Vector3(0, 1.26, 0), Vector3(3.0, 2.3, 3.6), Color("d7b98e"), false)
+	Lego.prism(w, camp + Vector3(0, 1.2, 1.5), Vector3(1.3, 1.7, 0.3), Color("4e342e"), false)
+	Lego.brick(w, camp + Vector3(0, 2.44, 0), Vector3(0.16, 0.34, 4.0), Color("5d4037"), false)
+	for sx in [-1.5, 1.5]:
+		Lego.brick(w, camp + Vector3(sx, 0.34, 2.0), Vector3(0.14, 0.68, 0.14), Color("5d4037"), false)
+	Lego.brick(w, camp + Vector3(-1.4, 0.62, -1.4), Vector3(1.3, 0.8, 1.1), Color("a1662f"), true)
+	Lego.brick(w, camp + Vector3(-1.3, 0.62, 0.1), Vector3(1.1, 0.7, 0.9), Color("8d6e63"), true)
+	Lego.brick(w, camp + Vector3(1.8, 0.42, -0.6), Vector3(1.2, 0.5, 0.8), Color("6d4c41"), false)
+	w.add_brazier(Vector3(-16.8, 0, 17.6), 0.6)
+	# Puing tiang batu & gerbang rusak di rimba selatan
+	for p in [Vector3(-56, 0, -22), Vector3(-57.2, 0, -24.4), Vector3(-33, 0, -18), Vector3(-48, 0, -8)]:
+		Lego.brick(w, Vector3(p.x, 0.2, p.z), Vector3(1.5, 0.4, 1.5), Color("8d8c79"), false)
+		var hgt = 1.6 + abs(sin(p.x * 0.7)) * 1.6
+		var pil = Lego.brick(w, Vector3(p.x, 0.4 + hgt * 0.5, p.z), Vector3(0.9, hgt, 0.9), Color("9e9d89"), false)
+		pil.rotation.z = 0.12 if int(p.x) % 2 == 0 else -0.08
+		Lego.brick(w, Vector3(p.x, 0.4 + hgt + 0.08, p.z), Vector3(1.15, 0.2, 1.15), Color("7a7a6d"), false)
+		Lego.brick(w, Vector3(p.x, 0.78, p.z + 0.46), Vector3(0.6, 0.5, 0.06), Color("556b2f"), false)
+	# Harta karun kecil di puing (emas menyala)
+	Lego.brick(w, Vector3(-55.4, 0.36, -25.2), Vector3(0.8, 0.5, 0.6), Color("ffb300"), false, true)
+	Lego.brick(w, Vector3(-55.4, 0.62, -25.2), Vector3(0.55, 0.14, 0.42), Color("ffd54f"), false, true)
+	# Obor batu di gerbang depan kuil
+	w.add_brazier(Vector3(-45.2, 0, -35.2), 0.7)
+	w.add_brazier(Vector3(-30.8, 0, -35.2), 0.7)
+
 	# Musuh: mumi penjaga
 	w.enemy_spawns.append({"pos": Vector3(-38, 0, -28), "kind": "mummy", "radius": 5.0})
 	w.enemy_spawns.append({"pos": Vector3(-42, 0, -44), "kind": "mummy", "radius": 4.0})

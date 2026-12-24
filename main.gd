@@ -43,6 +43,16 @@ var stick = Vector2.ZERO
 var buttons = {}
 var sfx = {}
 var music: AudioStreamPlayer
+var stage_banner: Label
+var stage_sub: Label
+var waypoint_lbl: Label
+var guide_beam: MeshInstance3D
+var stage_key := ""
+var stage_title := ""
+var stage_goal := ""
+var stage_target := Vector3.ZERO
+var stage_has_target := false
+var banner_t := 0.0
 
 func _ready():
 	world = WorldScript.new()
@@ -95,9 +105,9 @@ func _make_actor(index: int) -> CharacterBody3D:
 	p.floor_max_angle = deg_to_rad(52)
 	p.floor_snap_length = 0.35
 	var fig = Lego.minifig(p, "explorer" if index == 0 else "hero")
-	p.set_meta("rig", fig["root"])
-	p.set_meta("legs", fig["legs"])
-	p.set_meta("arms", fig["arms"])
+	fig["base_scale"] = Vector3(1.12, 1.12, 1.12)
+	fig["root"].scale = fig["base_scale"]
+	p.set_meta("fig", fig)
 	p.set_meta("punch", 0.0)
 	p.set_meta("last", p.position)
 	p.set_meta("hp", 3)
@@ -110,6 +120,8 @@ func _spawn_enemies():
 	for s in world.enemy_spawns:
 		_add_enemy(s["kind"], s["pos"], s["radius"], false)
 	_add_enemy("clown", world.boss_spawn, 8.0, true)
+	guide_beam = world.add_beam(Vector3.ZERO, Color("ffd54f"), 7.0)
+	guide_beam.visible = false
 
 func _add_enemy(kind: String, pos: Vector3, radius: float, boss: bool):
 	var node = Node3D.new()
@@ -125,10 +137,11 @@ func _add_enemy(kind: String, pos: Vector3, radius: float, boss: bool):
 		colors = {"legs": Color("263238"), "torso": Color("5c6bc0"), "arms": Color("5c6bc0"), "skin": Color("f2c14e")}
 	var fig = Lego.minifig(node, style, colors)
 	if boss:
-		fig["root"].scale = Vector3(1.5, 1.5, 1.5)
+		fig["base_scale"] = Vector3(1.55, 1.55, 1.55)
+		fig["root"].scale = fig["base_scale"]
 	var hp = 6 if boss else 2
 	enemies.append({
-		"node": node, "rig": fig["root"], "legs": fig["legs"], "arms": fig["arms"],
+		"node": node, "fig": fig,
 		"home": pos, "radius": radius, "kind": kind, "hp": hp, "max_hp": hp,
 		"alive": true, "boss": boss, "respawn": 0.0, "last": pos, "angle": 0.0, "hit": 0.0
 	})
@@ -178,11 +191,18 @@ func _setup_ui():
 	info.add_theme_color_override("font_outline_color", Color.BLACK)
 	info.visible = false
 	ui.add_child(info)
-	hint_lbl = _label("", Vector2(0, 128), Vector2(1280, 34), 22, Color("fff59d"), HORIZONTAL_ALIGNMENT_CENTER)
+	hint_lbl = _label("", Vector2(0, 124), Vector2(1280, 34), 22, Color("fff59d"), HORIZONTAL_ALIGNMENT_CENTER)
 	toast_lbl = _label("", Vector2(0, 600), Vector2(1280, 40), 26, Color("fff176"), HORIZONTAL_ALIGNMENT_CENTER)
-	boss_lbl = _label("", Vector2(0, 204), Vector2(1280, 34), 24, Color("ff8a80"), HORIZONTAL_ALIGNMENT_CENTER)
+	boss_lbl = _label("", Vector2(0, 360), Vector2(1280, 34), 24, Color("ff8a80"), HORIZONTAL_ALIGNMENT_CENTER)
 	boss_lbl.visible = false
-	win_lbl = _label("", Vector2(0, 236), Vector2(1280, 170), 34, Color("ffd54f"), HORIZONTAL_ALIGNMENT_CENTER)
+	waypoint_lbl = _label("", Vector2(0, 160), Vector2(1280, 32), 24, Color("80deea"), HORIZONTAL_ALIGNMENT_CENTER)
+	waypoint_lbl.visible = false
+	stage_banner = _label("", Vector2(0, 228), Vector2(1280, 70), 48, Color("ffd54f"), HORIZONTAL_ALIGNMENT_CENTER)
+	stage_banner.add_theme_constant_override("outline_size", 12)
+	stage_banner.modulate.a = 0.0
+	stage_sub = _label("", Vector2(0, 296), Vector2(1280, 40), 25, Color("e3f2fd"), HORIZONTAL_ALIGNMENT_CENTER)
+	stage_sub.modulate.a = 0.0
+	win_lbl = _label("", Vector2(0, 420), Vector2(1280, 170), 34, Color("ffd54f"), HORIZONTAL_ALIGNMENT_CENTER)
 	win_lbl.visible = false
 	guide_lbl = _label("Arahkan ke kuil barat (tuas & jembatan) dan kota timur (menara & bos badut).", Vector2(0, 134), Vector2(1280, 26), 18, Color("b0bec5"), HORIZONTAL_ALIGNMENT_CENTER)
 	keys_lbl = _label("Keyboard: WASD/panah gerak - Spasi lompat - X pukul - Z aksi - C ganti", Vector2(0, 540), Vector2(1280, 30), 18, Color("cfd8dc"), HORIZONTAL_ALIGNMENT_CENTER)
@@ -210,7 +230,8 @@ func _start(index: int):
 	sub_lbl.visible = false
 	guide_lbl.visible = false
 	keys_lbl.visible = false
-	toast_lbl.position.y = 166
+	toast_lbl.position.y = 204
+	stage_key = ""
 	for i in 2:
 		var p = players[i]
 		p.position = world.spawn_pos + Vector3(-1.2 if i == 0 else 1.2, 0.0, 0)
@@ -222,7 +243,7 @@ func _start(index: int):
 		p.set_meta("last", p.position)
 		p.set_meta("safe", p.position)
 	var names = ["LOMPAT", "PUKUL", "AKSI", "GANTI"]
-	var spots = [Vector2(190, 190), Vector2(380, 190), Vector2(190, 370), Vector2(380, 370)]
+	var spots = [Vector2(172, 172), Vector2(352, 172), Vector2(172, 352), Vector2(352, 352)]
 	var vp = get_viewport().get_visible_rect().size
 	for i in names.size():
 		var n = names[i]
@@ -230,14 +251,19 @@ func _start(index: int):
 			continue
 		var l = Label.new()
 		l.text = n
-		l.size = Vector2(160, 160)
+		l.size = Vector2(140, 140)
 		l.position = Vector2(vp.x - spots[i].x, vp.y - spots[i].y)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		l.add_theme_font_size_override("font_size", 30)
+		l.add_theme_font_size_override("font_size", 26)
+		l.add_theme_color_override("font_color", Color("fff8e1") if n != "AKSI" else Color("ffe082"))
+		l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.55))
+		l.add_theme_constant_override("outline_size", 5)
 		var style = StyleBoxFlat.new()
-		style.bg_color = Color(0, 0, 0, 0.45)
-		style.set_corner_radius_all(80)
+		style.bg_color = Color(0.05, 0.08, 0.12, 0.34)
+		style.set_corner_radius_all(70)
+		style.border_color = Color(1.0, 0.9, 0.55, 0.34)
+		style.set_border_width_all(2)
 		l.add_theme_stylebox_override("normal", style)
 		ui.add_child(l)
 		buttons[n] = l
@@ -721,6 +747,7 @@ func _physics_process(delta: float):
 	_artifacts_check()
 	_camera_update(delta)
 	_animate_actors(delta)
+	_update_stage(delta)
 	_update_hud()
 
 func _animate_world(delta: float):
@@ -754,7 +781,12 @@ func _animate_actors(delta: float):
 		var air = (not p.is_on_floor()) if local_owner else (abs(moved.y) > 0.12)
 		var punch = max(p.get_meta("punch", 0.0) - delta, 0.0)
 		p.set_meta("punch", punch)
-		Lego.animate(p.get_meta("rig"), p.get_meta("legs"), p.get_meta("arms"), clock, w, air, punch)
+		var invuln = p.get_meta("invuln", 0.0)
+		Lego.animate(p.get_meta("fig"), delta, {
+			"time": clock, "walk": w, "air": air, "punch": punch,
+			"hit": 0.2 if invuln > 0.0 else 0.0, "hold": 0.0,
+			"vy": p.velocity.y if local_owner else 0.0
+		})
 
 func _sim_enemies(delta: float):
 	var server = not online or multiplayer.is_server()
@@ -819,7 +851,10 @@ func _sim_enemies(delta: float):
 			e["last"] = node.position
 			var hit = max(e["hit"] - delta, 0.0)
 			e["hit"] = hit
-			Lego.animate(e["rig"], e["legs"], e["arms"], clock + i, w, false, 0.25 if hit > 0.0 else 0.0)
+			Lego.animate(e["fig"], delta, {
+				"time": clock + i * 0.7, "walk": w, "air": false,
+				"punch": 0.25 if hit > 0.0 else 0.0, "hit": hit, "hold": 0.0, "vy": 0.0
+			})
 
 func _studs_update(delta: float):
 	var p = players[_cur()].position + Vector3(0, 0.8, 0)
@@ -885,19 +920,129 @@ func _camera_clear(target: Vector3, desired: Vector3) -> Vector3:
 
 ## Suasana berubah mulus: rimba siang yang segar -> alun-alun -> kota malam ala Batman.
 func _update_atmosphere():
-	var x = players[_cur()].position.x
-	var city = smoothstep(8.0, 24.0, x)
-	var wild = smoothstep(-9.0, -28.0, x) * (1.0 - city)
-	world.sky_mat.sky_top_color = Color("2f6fce").lerp(Color("070b24"), city).lerp(Color("156a86"), wild * 0.65)
-	world.sky_mat.sky_horizon_color = Color("cfe8ff").lerp(Color("5a3a78"), city).lerp(Color("b8ead0"), wild * 0.5)
-	world.sky_mat.ground_horizon_color = Color("cfe8ff").lerp(Color("3a2a5e"), city).lerp(Color("a8dcc0"), wild * 0.5)
-	world.sky_mat.ground_bottom_color = Color("6d8fb5").lerp(Color("070b24"), city).lerp(Color("2f6b62"), wild * 0.5)
-	world.sun.light_color = Color("fff3d6").lerp(Color("b7c6ff"), city)
-	world.sun.light_energy = lerp(1.15, 0.5, city)
-	world.env_res.ambient_light_color = Color("c6dcf5").lerp(Color("6878c4"), city).lerp(Color("9fdcb8"), wild * 0.35)
-	world.env_res.ambient_light_energy = lerp(0.45, 0.5, city)
-	world.env_res.fog_light_color = Color("b9d8f2").lerp(Color("141b40"), city).lerp(Color("8fc9b0"), wild * 0.35)
-	world.env_res.fog_density = lerp(0.0012, 0.0034, city) + wild * 0.0009
+	var pos: Vector3 = players[_cur()].position
+	var city = smoothstep(8.0, 26.0, pos.x)
+	var wild = smoothstep(-9.0, -30.0, pos.x) * (1.0 - city)
+
+	var top_c := Color("2b63c4").lerp(Color("040820"), city).lerp(Color("0e5a7a"), wild * 0.8)
+	var hor_c := Color("bfe3ff").lerp(Color("4a3278"), city).lerp(Color("b9efd6"), wild * 0.7)
+	var gnd_c := Color("6e8db3").lerp(Color("090d28"), city).lerp(Color("2f6b62"), wild * 0.7)
+	var sun_c := Color("fff2cf").lerp(Color("a9bcff"), city).lerp(Color("f2ffd8"), wild * 0.6)
+	var cloud_c := Color("ffffff").lerp(Color("5b4a90"), city).lerp(Color("f4fff8"), wild * 0.5)
+	var cloud_s := Color("9fb6d6").lerp(Color("1d1a3e"), city).lerp(Color("7fb7b0"), wild * 0.5)
+	world.sky_mat.set_shader_parameter("top_color", top_c)
+	world.sky_mat.set_shader_parameter("horizon_color", hor_c)
+	world.sky_mat.set_shader_parameter("ground_color", gnd_c)
+	world.sky_mat.set_shader_parameter("sun_tint", sun_c)
+	world.sky_mat.set_shader_parameter("cloud_color", cloud_c)
+	world.sky_mat.set_shader_parameter("cloud_shadow_color", cloud_s)
+	world.sky_mat.set_shader_parameter("stars", city * 0.9)
+	world.sky_mat.set_shader_parameter("cloud_cover", lerpf(0.46, 0.6, city))
+	world.sun.light_color = sun_c
+	world.sun.light_energy = lerpf(1.62, 0.62, city) + wild * 0.1
+	world.sun.rotation_degrees = Vector3(lerpf(-48.0, -34.0, city), lerpf(-38.0, 24.0, city), 0.0)
+	world.fill_light.light_color = Color("8fb8ff").lerp(Color("5a4ad8"), city).lerp(Color("7fd6a8"), wild * 0.6)
+	world.fill_light.light_energy = lerpf(0.42, 0.55, city)
+	world.env_res.ambient_light_color = Color("bcd8ff").lerp(Color("6a7ac8"), city).lerp(Color("a8e6c8"), wild * 0.5)
+	world.env_res.ambient_light_energy = lerpf(0.55, 0.52, city)
+	world.env_res.fog_light_color = Color("b9d8f2").lerp(Color("131a40"), city).lerp(Color("8fd0b8"), wild * 0.4)
+	world.env_res.fog_density = lerpf(0.0013, 0.0042, city) + wild * 0.0014
+	world.env_res.glow_intensity = lerpf(0.5, 0.95, city)
+	world.env_res.tonemap_exposure = lerpf(1.0, 1.1, city)
+	world.env_res.adjustment_saturation = lerpf(1.08, 1.18, city)
+
+func _art_taken(i: int) -> bool:
+	return i >= 0 and i < world.artifacts.size() and bool(world.artifacts[i]["taken"])
+
+func _build_done(kind: String) -> bool:
+	for b in world.builds:
+		if b["kind"] == kind:
+			return bool(b["done"])
+	return false
+
+func _boss_alive() -> bool:
+	for e in enemies:
+		if e["boss"] and e["alive"]:
+			return true
+	return false
+
+## Daftar bab / stage petualangan yang mengikuti progres pemain.
+func _get_stage() -> Dictionary:
+	if won:
+		return {"key": "free", "title": "BEBAS JELAJAH", "sub": "Semua bab selesai - dunia LEGO terbuka untukmu",
+			"goal": "Tujuan: Jelajahi bebas, kumpulkan stud, atau ulangi aksi seru!", "target": Vector3.ZERO, "has": false}
+	if artifacts_got >= 3:
+		return {"key": "monument", "title": "BAB 7 - MONUMEN LEGO", "sub": "Alun-Alun LEGO",
+			"goal": "Tujuan: Kembali ke Alun-Alun dan bangun Monumen LEGO (AKSI).", "target": Vector3(0, 0, -5), "has": true}
+	if not _art_taken(0):
+		if not _build_done("bridge"):
+			return {"key": "bridge", "title": "BAB 1 - JEMBATAN RIMBA", "sub": "Rimba Tropis di barat Alun-Alun",
+				"goal": "Tujuan: Bangun jembatan LEGO (AKSI) untuk menyeberangi sungai rimba.", "target": Vector3(-18, 0, 4.6), "has": true}
+		if not lever_pulled:
+			return {"key": "lever", "title": "BAB 2 - TUAS KUIL", "sub": "Rimba Selatan",
+				"goal": "Tujuan: Seberangi jembatan dan tarik tuas merah pembuka gerbang kuil.", "target": world.lever_pos, "has": true}
+		return {"key": "idol", "title": "BAB 3 - IDOLA EMAS", "sub": "Kuil Kuno di ujung rimba",
+			"goal": "Tujuan: Masuk ke Kuil Kuno dan ambil Idola Emas dari altar.", "target": Vector3(-38, 2.15, -52), "has": true}
+	if not _art_taken(1):
+		var h1 := "Tujuan: Ke Kota Malam, bangun tangga LEGO (AKSI) di timur kota, lalu naik ke puncak menara untuk Berlian."
+		if _build_done("ramp"):
+			h1 = "Tujuan: Naik tangga LEGO ke puncak menara dan ambil Berlian."
+		return {"key": "diamond", "title": "BAB 4 - BERLIAN MENARA", "sub": "Kota Malam", "goal": h1, "target": Vector3(54, 5.95, -36), "has": true}
+	if not _art_taken(2):
+		if _boss_alive():
+			return {"key": "boss", "title": "BAB 5 - SI BADUT", "sub": "Kota Malam",
+				"goal": "Tujuan: Kalahkan Si Badut di persimpangan kota, lalu menuju dermaga.", "target": world.boss_spawn, "has": true}
+		return {"key": "mask", "title": "BAB 6 - TOPENG KUNO", "sub": "Dermaga & Gudang",
+			"goal": "Tujuan: Hancurkan peti emas raksasa di dermaga dan ambil Topeng Kuno.", "target": Vector3(53, 0, 20), "has": true}
+	return {"key": "monument", "title": "BAB 7 - MONUMEN LEGO", "sub": "Alun-Alun LEGO",
+		"goal": "Tujuan: Kembali ke Alun-Alun dan bangun Monumen LEGO (AKSI).", "target": Vector3(0, 0, -5), "has": true}
+
+func _update_stage(delta: float):
+	var st = _get_stage()
+	if st["key"] != stage_key:
+		stage_key = st["key"]
+		stage_title = st["title"]
+		stage_goal = st["goal"]
+		stage_target = st["target"]
+		stage_has_target = st["has"]
+		stage_banner.text = st["title"]
+		stage_sub.text = st["sub"]
+		banner_t = 3.6 if playing and stage_key != "bridge" else 3.6
+		if guide_beam and is_instance_valid(guide_beam):
+			guide_beam.visible = stage_has_target and playing
+			if stage_has_target:
+				guide_beam.position = stage_target + Vector3(0, 3.3, 0)
+		if playing:
+			_play("bab")
+	if banner_t > 0.0:
+		banner_t = max(banner_t - delta, 0.0)
+		var shown = clampf(banner_t / 0.7, 0.0, 1.0) if banner_t < 0.7 else 1.0
+		stage_banner.modulate.a = shown
+		stage_sub.modulate.a = shown
+		stage_banner.position.y = 228.0 - (1.0 - shown) * 14.0
+		stage_sub.position.y = 296.0 - (1.0 - shown) * 14.0
+	else:
+		stage_banner.modulate.a = 0.0
+		stage_sub.modulate.a = 0.0
+	# Penunjuk arah & jarak ke tujuan
+	if playing and stage_has_target and stage_key != "free":
+		var p: Vector3 = players[_cur()].position
+		var dx = stage_target.x - p.x
+		var dz = stage_target.z - p.z
+		var dist = Vector2(dx, dz).length()
+		var arrows = ["^", "/", ">", "\\", "v", "\\", "<", "/"]
+		var ang = atan2(dx, -dz)
+		var ai = int(round(ang / (PI / 4.0))) % 8
+		if ai < 0:
+			ai += 8
+		waypoint_lbl.text = "%s  %s   -   %d m   %s" % [arrows[ai], stage_title, int(dist), "DI SINI" if dist < 2.2 else ""]
+		waypoint_lbl.visible = banner_t <= 0.0
+	else:
+		waypoint_lbl.visible = false
+	# Denyut beacon tujuan
+	if guide_beam and is_instance_valid(guide_beam) and guide_beam.visible:
+		var s = 1.0 + sin(clock * 3.0) * 0.12
+		guide_beam.scale = Vector3(s, 1.0, s)
 
 func _update_hud():
 	var p = players[_cur()]
@@ -910,7 +1055,8 @@ func _update_hud():
 		goal = "Cari 3 artefak LEGO (%d/3): kuil barat, menara timur & dermaga." % artifacts_got
 	else:
 		goal = "Bangun Monumen LEGO di Alun-Alun (AKSI)."
-	info.text = "LEGO POSTMAN\nSTUD: %06d    ARTEFAK: %d/3    NYAWA: %d/3\nZona: %s\nTujuan: %s" % [stud_total, artifacts_got, hp, world.zone_name(pos), goal]
+	goal = stage_goal
+	info.text = "LEGO POSTMAN   STUD %06d   ARTEFAK %d/3   NYAWA %d/3\nZona: %s\n%s" % [stud_total, artifacts_got, hp, world.zone_name(pos), goal]
 	var hint = ""
 	if not lever_pulled and Vector2(pos.x - world.lever_pos.x, pos.z - world.lever_pos.z).length() < 2.8:
 		hint = "AKSI: tarik tuas pembuka gerbang kuil"

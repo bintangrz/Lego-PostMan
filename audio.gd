@@ -16,6 +16,7 @@ static func build(parent: Node) -> Dictionary:
 	_effect(parent, sfx, "batu", [[0.0, 0.5, 120, 60], [0.1, 0.4, 90, 50]])
 	_effect(parent, sfx, "kena", [[0.0, 0.35, 500, 100]])
 	_effect(parent, sfx, "ganti", [[0.0, 0.25, 700, 900]])
+	_effect(parent, sfx, "bab", [[0.0, 0.12, 523, 523], [0.12, 0.12, 659, 659], [0.24, 0.3, 784, 784]])
 	_effect(parent, sfx, "artifact", [[0.0, 0.12, 523, 523], [0.12, 0.12, 659, 659], [0.24, 0.12, 784, 784], [0.36, 0.4, 1047, 1047]])
 	_effect(parent, sfx, "menang", [[0.0, 0.15, 523, 523], [0.15, 0.15, 659, 659], [0.3, 0.15, 784, 784], [0.45, 0.6, 1047, 1047]])
 	return {"sfx": sfx, "music": _music(parent)}
