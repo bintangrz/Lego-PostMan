@@ -158,13 +158,9 @@ void fragment() {
 		rough = mix(0.94, 0.66, grout);
 	}
 
-	// Normal bump prosedural halus agar cahaya matahari membentuk relief tanah
-	float eps = 0.08;
-	float h0 = height_at(p);
-	float hx = height_at(p + vec2(eps, 0.0));
-	float hz = height_at(p + vec2(0.0, eps));
-	float bump_s = (kind == 2 || kind == 5 || kind == 6) ? 1.65 : (kind == 3 ? 1.15 : 0.9);
-	vec3 n_tan = normalize(vec3((h0 - hx) * bump_s, 1.0, (h0 - hz) * bump_s));
+	// Normal ringan berbasis variasi lokal (jauh lebih cepat di GPU mobile Android)
+	float bump_s = (kind == 2 || kind == 5 || kind == 6) ? 0.22 : 0.12;
+	vec3 n_tan = normalize(vec3((n_fine - 0.5) * bump_s, 1.0, (n_mid - 0.5) * bump_s));
 	NORMAL = normalize((VIEW_MATRIX * vec4(n_tan, 0.0)).xyz);
 
 	ALBEDO = c;

@@ -57,6 +57,21 @@ var mission_dist_lbl: Label
 var guide_arrow: Node3D
 var goal_ring: MeshInstance3D
 var trail_nodes: Array = []
+var cam_focus := Vector3.ZERO
+var cam_look := Vector3.ZERO
+var cam_base_pos := Vector3.ZERO
+var _last_hud_hp := -1
+var _last_hud_hero := -1
+var _last_hud_studs := -1
+var _last_hud_arts := -1
+var _st_hero_exp: StyleBoxFlat
+var _st_hero_bat: StyleBoxFlat
+var _st_heart_on: StyleBoxFlat
+var _st_heart_off: StyleBoxFlat
+var _st_art_on: StyleBoxFlat
+var _st_art_off: StyleBoxFlat
+var _trail_mat: StandardMaterial3D
+var _trail_mesh: PrismMesh
 var ctrl_root: Control
 var title_lbl: Label
 var sub_lbl: Label
@@ -240,26 +255,29 @@ func _rebuild_guide_trail(target: Vector3):
 	pts.append(target)
 	var step := 3.6
 	var count := 0
+	if _trail_mat == null:
+		_trail_mat = StandardMaterial3D.new()
+		_trail_mat.albedo_color = Color("ffd54f")
+		_trail_mat.emission_enabled = true
+		_trail_mat.emission = Color("ffca28")
+		_trail_mat.emission_energy_multiplier = 1.6
+	if _trail_mesh == null:
+		_trail_mesh = PrismMesh.new()
+		_trail_mesh.size = Vector3(0.48, 0.56, 0.14)
 	for si in pts.size() - 1:
 		var a: Vector3 = pts[si]
 		var b: Vector3 = pts[si + 1]
 		var seg_len = Vector2(b.x - a.x, b.z - a.z).length()
-		var n = clampi(int(seg_len / step), 1, 14)
+		var n = clampi(int(seg_len / step), 1, 12)
 		for k in range(1, n):
-			if count >= 22:
+			if count >= 20:
 				return
 			var f = float(k) / float(n)
 			var gp = a.lerp(b, f)
 			var m = MeshInstance3D.new()
-			var pm = PrismMesh.new()
-			pm.size = Vector3(0.48, 0.56, 0.14)
-			m.mesh = pm
-			var mat = StandardMaterial3D.new()
-			mat.albedo_color = Color("ffd54f")
-			mat.emission_enabled = true
-			mat.emission = Color("ffca28")
-			mat.emission_energy_multiplier = 1.8
-			m.material_override = mat
+			m.mesh = _trail_mesh
+			m.material_override = _trail_mat
+			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			m.position = Vector3(gp.x, 0.28, gp.z)
 			m.rotation.x = -PI * 0.5
 			m.rotation.y = atan2(b.x - a.x, b.z - a.z)
@@ -2063,17 +2081,29 @@ func _artifacts_check():
 
 func _camera_update(delta: float):
 	var p = players[_cur()]
-	var target = p.position + Vector3(0, 1.5, 0)
+	var raw_target = p.position + Vector3(0, 1.4, 0)
 	if look_goal_t > 0.0 and stage_has_target:
-		target = stage_target + Vector3(0, 1.5, 0)
-	var look = Vector3.ZERO
-	if look_goal_t <= 0.0 and p.velocity.length() > 1.0:
-		look = Vector3(p.velocity.x, 0.0, p.velocity.z) * 0.2
-	var desired = _camera_clear(target, target + Vector3(0, 12.5, 10.5) + look)
-	cam.position = cam.position.lerp(desired, clamp(delta * (3.5 if look_goal_t > 0.0 else 7.0), 0.0, 1.0))
+		raw_target = stage_target + Vector3(0, 1.4, 0)
+	# Haluskan fokus kamera & look-ahead agar tidak goyang saat ganti arah
+	var raw_look := Vector3.ZERO
+	if look_goal_t <= 0.0:
+		var flat_v = Vector3(p.velocity.x, 0.0, p.velocity.z)
+		if flat_v.length() > 1.2:
+			raw_look = flat_v.normalized() * minf(flat_v.length() * 0.16, 1.1)
+	cam_look = cam_look.lerp(raw_look, clampf(delta * 3.8, 0.0, 1.0))
+	if cam_focus == Vector3.ZERO:
+		cam_focus = raw_target
+		cam_base_pos = raw_target + Vector3(0, 10.6, 12.2)
+	cam_focus = cam_focus.lerp(raw_target, clampf(delta * (3.2 if look_goal_t > 0.0 else 6.5), 0.0, 1.0))
+	# Sudut klasik petualangan LEGO PS2 yang lega & stabil
+	var ideal_pos = cam_focus + Vector3(0.0, 10.6, 12.2) + cam_look
+	var desired = _camera_clear(cam_focus, ideal_pos)
+	cam_base_pos = cam_base_pos.lerp(desired, clampf(delta * 5.0, 0.0, 1.0))
+	var final_pos = cam_base_pos
 	if shake_t > 0.0:
-		cam.position += Vector3(sin(clock * 67.0), cos(clock * 53.0), 0.0) * shake_amp * (shake_t / 0.2)
-	cam.look_at(target + look * 0.5, Vector3.UP)
+		final_pos += Vector3(sin(clock * 60.0), cos(clock * 48.0), 0.0) * shake_amp * (shake_t / 0.2)
+	cam.position = final_pos
+	cam.look_at(cam_focus + cam_look * 0.35, Vector3.UP)
 
 func _camera_clear(target: Vector3, desired: Vector3) -> Vector3:
 	var space = get_world_3d().direct_space_state
@@ -2083,20 +2113,15 @@ func _camera_clear(target: Vector3, desired: Vector3) -> Vector3:
 	var hit = space.intersect_ray(query)
 	if hit.is_empty():
 		return desired
-	var pulled: Vector3 = hit["position"] - dir.normalized() * 0.5
-	if pulled.distance_to(target) > 6.0:
+	var d_hit = target.distance_to(hit["position"])
+	# Abaikan objek tipis jauh di belakang; hanya tarik kamera jika benar-benar tertutup dekat
+	if d_hit > dir.length() * 0.85:
+		return desired
+	var pulled: Vector3 = hit["position"] - dir.normalized() * 0.6
+	if target.distance_to(pulled) >= 7.2:
 		return pulled
-	# Kamera terhalang bangunan: coba angkat tegak lurus di atas pemain dulu
-	var high = target + Vector3(0.0, 15.5, -4.0)
-	var q2 = PhysicsRayQueryParameters3D.create(target, high)
-	q2.exclude = query.exclude
-	var hit2 = space.intersect_ray(q2)
-	if hit2.is_empty():
-		return high
-	var pulled2: Vector3 = hit2["position"] - (high - target).normalized() * 0.45
-	if pulled2.distance_to(target) > pulled.distance_to(target):
-		return pulled2
-	return pulled
+	# Kalau terhalang gedung besar, geser sedikit lebih tinggi dengan sudut nyaman (bukan menukik tegak)
+	return target + Vector3(0.0, 13.8, 9.2)
 
 ## Suasana berubah mulus: rimba siang yang segar -> alun-alun -> kota malam ala Batman.
 func _update_atmosphere():
@@ -2243,27 +2268,45 @@ func _update_stage(delta: float):
 			var wave = 0.25 + sin(clock * 5.0 - ti * 0.55) * 0.08
 			tn.position.y = wave
 
+func _ensure_hud_styles():
+	if _st_hero_exp != null:
+		return
+	_st_hero_exp = _make_box(Color("f9a825"), Color("fff59d"), 12, 2)
+	_st_hero_bat = _make_box(Color("1e3a5f"), Color("64b5f6"), 12, 2)
+	_st_heart_on = _make_box(Color("ef5350"), Color("ffcdd2"), 6, 2)
+	_st_heart_off = _make_box(Color(0.22, 0.22, 0.28, 0.7), Color(0.4, 0.4, 0.45, 0.5), 6, 2)
+	_st_art_on = _make_box(Color("ffca28"), Color("fff8e1"), 6, 1)
+	_st_art_off = _make_box(Color(0.12, 0.16, 0.24, 0.8), Color(0.45, 0.55, 0.65, 0.6), 6, 1)
+
 func _update_hud():
+	_ensure_hud_styles()
 	var p = players[_cur()]
 	var hp = int(p.get_meta("hp", 3))
 	var pos: Vector3 = p.position
-	# Badge karakter aktif (Rojali / Kelelawar)
-	var is_explorer = (_cur() == 0)
-	hud_hero_lbl.text = "ROJALI" if is_explorer else "KELELAWAR"
-	hud_hero_lbl.add_theme_color_override("font_color", Color("1c1500") if is_explorer else Color("e3f2fd"))
-	hud_hero_badge.add_theme_stylebox_override("panel", _make_box(Color("f9a825") if is_explorer else Color("1e3a5f"), Color("fff59d") if is_explorer else Color("64b5f6"), 12, 2))
-	# 3 Hati merah ala LEGO PS2
-	for hi in hud_hearts.size():
-		var on = hi < hp
-		hud_hearts[hi].add_theme_stylebox_override("panel", _make_box(Color("ef5350") if on else Color(0.22, 0.22, 0.28, 0.7), Color("ffcdd2") if on else Color(0.4, 0.4, 0.45, 0.5), 6, 2))
-	hud_stud_lbl.text = "%06d" % stud_total
+	# Badge karakter aktif (hanya diperbarui saat berubah -> nol alokasi per frame)
+	if _cur() != _last_hud_hero:
+		_last_hud_hero = _cur()
+		var is_explorer = (_last_hud_hero == 0)
+		hud_hero_lbl.text = "ROJALI" if is_explorer else "KELELAWAR"
+		hud_hero_lbl.add_theme_color_override("font_color", Color("1c1500") if is_explorer else Color("e3f2fd"))
+		hud_hero_badge.add_theme_stylebox_override("panel", _st_hero_exp if is_explorer else _st_hero_bat)
+	# 3 Hati merah ala LEGO PS2 (hanya saat berubah)
+	if hp != _last_hud_hp:
+		_last_hud_hp = hp
+		for hi in hud_hearts.size():
+			hud_hearts[hi].add_theme_stylebox_override("panel", _st_heart_on if hi < hp else _st_heart_off)
+	if stud_total != _last_hud_studs:
+		_last_hud_studs = stud_total
+		hud_stud_lbl.text = "%06d" % stud_total
 	info.text = world.zone_name(pos)
-	# 3 Slot Artefak (I = Idola, B = Berlian, T = Topeng)
-	for ai in 3:
-		var got = _art_taken(ai)
-		var slot_d = hud_art_slots[ai]
-		slot_d["panel"].add_theme_stylebox_override("panel", _make_box(Color("ffca28") if got else Color(0.12, 0.16, 0.24, 0.8), Color("fff8e1") if got else Color(0.45, 0.55, 0.65, 0.6), 6, 1))
-		slot_d["lbl"].add_theme_color_override("font_color", Color("1c1500") if got else Color("90a4ae"))
+	# 3 Slot Artefak (hanya saat berubah)
+	if artifacts_got != _last_hud_arts:
+		_last_hud_arts = artifacts_got
+		for ai in 3:
+			var got = _art_taken(ai)
+			var slot_d = hud_art_slots[ai]
+			slot_d["panel"].add_theme_stylebox_override("panel", _st_art_on if got else _st_art_off)
+			slot_d["lbl"].add_theme_color_override("font_color", Color("1c1500") if got else Color("90a4ae"))
 	# Prompt kontekstual tombol
 	var hint = ""
 	if not lever_pulled and Vector2(pos.x - world.lever_pos.x, pos.z - world.lever_pos.z).length() < 3.0:
