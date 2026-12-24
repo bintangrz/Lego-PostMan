@@ -29,6 +29,34 @@ var ui: CanvasLayer
 var menu_root: Control
 var menu_card: PanelContainer
 var hud_panel: PanelContainer
+var mission_panel: PanelContainer
+var boss_panel: PanelContainer
+var boss_bar: ProgressBar
+var boss_name_lbl: Label
+var hint_panel: PanelContainer
+var pause_btn: Button
+var pause_root: Control
+var pause_list: VBoxContainer
+var intro_root: Control
+var intro_title: Label
+var intro_sub: Label
+var intro_active := false
+var intro_t := 0.0
+var intro_shot := -1
+var look_goal_t := 0.0
+var shake_t := 0.0
+var shake_amp := 0.0
+var hud_hero_lbl: Label
+var hud_hero_badge: PanelContainer
+var hud_hearts: Array = []
+var hud_stud_lbl: Label
+var hud_art_slots: Array = []
+var mission_chap_lbl: Label
+var mission_goal_lbl: Label
+var mission_dist_lbl: Label
+var guide_arrow: Node3D
+var goal_ring: MeshInstance3D
+var trail_nodes: Array = []
 var ctrl_root: Control
 var title_lbl: Label
 var sub_lbl: Label
@@ -140,6 +168,180 @@ func _spawn_enemies():
 	_add_enemy("clown", world.boss_spawn, 8.0, true)
 	guide_beam = world.add_beam(Vector3.ZERO, Color("ffd54f"), 7.0)
 	guide_beam.visible = false
+	_setup_guide_markers()
+
+func _setup_guide_markers():
+	# Panah 3D emas mengambang di atas karakter penunjuk arah tujuan
+	guide_arrow = Node3D.new()
+	guide_arrow.visible = false
+	add_child(guide_arrow)
+	var body = MeshInstance3D.new()
+	var bmesh = BoxMesh.new()
+	bmesh.size = Vector3(0.32, 0.16, 0.95)
+	body.mesh = bmesh
+	body.material_override = Lego.mat(Color("ffd54f"), true)
+	body.position = Vector3(0, 0, -0.25)
+	guide_arrow.add_child(body)
+	var tip = MeshInstance3D.new()
+	var tmesh = PrismMesh.new()
+	tmesh.size = Vector3(0.78, 0.72, 0.22)
+	tip.mesh = tmesh
+	tip.material_override = Lego.mat(Color("fff176"), true)
+	tip.rotation_degrees = Vector3(-90, 0, 0)
+	tip.position = Vector3(0, 0, 0.48)
+	guide_arrow.add_child(tip)
+
+	# Cincin tanah berdenyut tepat di titik tujuan
+	goal_ring = MeshInstance3D.new()
+	var rmesh = CylinderMesh.new()
+	rmesh.top_radius = 1.65
+	rmesh.bottom_radius = 1.65
+	rmesh.height = 0.08
+	rmesh.radial_segments = 28
+	goal_ring.mesh = rmesh
+	var rmat = StandardMaterial3D.new()
+	rmat.albedo_color = Color(1.0, 0.86, 0.25, 0.65)
+	rmat.emission_enabled = true
+	rmat.emission = Color("ffd54f")
+	rmat.emission_energy_multiplier = 2.0
+	rmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	goal_ring.material_override = rmat
+	goal_ring.visible = false
+	add_child(goal_ring)
+
+func _rebuild_guide_trail(target: Vector3):
+	for n in trail_nodes:
+		if is_instance_valid(n):
+			n.queue_free()
+	trail_nodes.clear()
+	if not stage_has_target or not playing or stage_key == "free":
+		return
+	var start = players[_cur()].position
+	# Gunakan titik perantara yang rapi agar jejak mengikuti jembatan / kota
+	var pts: Array = [start]
+	match stage_key:
+		"lever":
+			if start.z > 2.0:
+				pts.append(Vector3(-18.0, 0.0, 0.0))
+				pts.append(Vector3(-18.0, 0.0, -14.0))
+		"idol":
+			if start.z > -36.0:
+				pts.append(Vector3(-38.0, 0.0, -33.0))
+		"ramp":
+			if start.x < 10.0:
+				pts.append(Vector3(16.0, 0.0, 0.0))
+				pts.append(Vector3(38.0, 0.0, -19.5))
+		"monument":
+			if start.x > 14.0:
+				pts.append(Vector3(14.0, 0.0, -5.0))
+			elif start.x < -14.0:
+				pts.append(Vector3(-18.0, 0.0, 0.0))
+				pts.append(Vector3(-8.0, 0.0, -5.0))
+	pts.append(target)
+	var step := 3.6
+	var count := 0
+	for si in pts.size() - 1:
+		var a: Vector3 = pts[si]
+		var b: Vector3 = pts[si + 1]
+		var seg_len = Vector2(b.x - a.x, b.z - a.z).length()
+		var n = clampi(int(seg_len / step), 1, 14)
+		for k in range(1, n):
+			if count >= 22:
+				return
+			var f = float(k) / float(n)
+			var gp = a.lerp(b, f)
+			var m = MeshInstance3D.new()
+			var pm = PrismMesh.new()
+			pm.size = Vector3(0.48, 0.56, 0.14)
+			m.mesh = pm
+			var mat = StandardMaterial3D.new()
+			mat.albedo_color = Color("ffd54f")
+			mat.emission_enabled = true
+			mat.emission = Color("ffca28")
+			mat.emission_energy_multiplier = 1.8
+			m.material_override = mat
+			m.position = Vector3(gp.x, 0.28, gp.z)
+			m.rotation.x = -PI * 0.5
+			m.rotation.y = atan2(b.x - a.x, b.z - a.z)
+			add_child(m)
+			trail_nodes.append(m)
+			count += 1
+
+func _shake(power := 0.22, dur := 0.18):
+	shake_amp = maxf(shake_amp, power)
+	shake_t = maxf(shake_t, dur)
+
+func _spawn_float_text(world_pos: Vector3, text: String, col: Color):
+	if not is_instance_valid(cam):
+		return
+	if cam.is_position_behind(world_pos):
+		return
+	var sp = cam.unproject_position(world_pos)
+	var l = Label.new()
+	l.text = text
+	l.position = sp - Vector2(40, 20)
+	l.size = Vector2(80, 32)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", 20)
+	l.add_theme_color_override("font_color", col)
+	l.add_theme_constant_override("outline_size", 5)
+	l.add_theme_color_override("font_outline_color", Color.BLACK)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ctrl_root.add_child(l)
+	var tw = create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(l, "position:y", l.position.y - 46.0, 0.65)
+	tw.tween_property(l, "modulate:a", 0.0, 0.65)
+	tw.chain().tween_callback(l.queue_free)
+
+func _finish_intro():
+	if not intro_active:
+		return
+	intro_active = false
+	intro_root.visible = false
+	ctrl_root.visible = true
+	hud_panel.visible = true
+	mission_panel.visible = true
+	pause_btn.visible = true
+	stage_key = ""
+	toast("Ikuti panah emas menuju Jembatan Rimba!")
+
+func _toggle_pause():
+	if not playing or intro_active:
+		return
+	var show = not pause_root.visible
+	pause_root.visible = show
+	if show:
+		_refresh_pause_list()
+
+func _peek_goal():
+	pause_root.visible = false
+	if stage_has_target:
+		look_goal_t = 2.2
+		toast("Menuju: " + stage_title)
+
+func _refresh_pause_list():
+	for c in pause_list.get_children():
+		c.queue_free()
+	var chapters = [
+		["bridge", "1. Bangun Jembatan Rimba (Barat)", _build_done("bridge")],
+		["lever", "2. Tarik Tuas Gerbang Kuil", lever_pulled],
+		["idol", "3. Ambil Idola Emas di Kuil", _art_taken(0)],
+		["ramp", "4. Bangun Tangga Menara Kota Malam", _build_done("ramp")],
+		["diamond", "5. Ambil Berlian di Puncak Menara", _art_taken(1)],
+		["boss", "6. Kalahkan Si Badut di Kota Malam", not _boss_alive()],
+		["mask", "7. Pecahkan Peti Emas & Ambil Topeng Kuno", _art_taken(2)],
+		["monument", "8. Bangun Monumen LEGO di Alun-Alun", won],
+	]
+	for ch in chapters:
+		var lbl = Label.new()
+		var done: bool = ch[2]
+		var is_cur: bool = (ch[0] == stage_key)
+		var mark = "[OK] " if done else (">>> " if is_cur else "[  ] ")
+		lbl.text = mark + ch[1]
+		lbl.add_theme_font_size_override("font_size", 16)
+		lbl.add_theme_color_override("font_color", Color("66bb6a") if done else (Color("ffd54f") if is_cur else Color("b0bec5")))
+		pause_list.add_child(lbl)
 
 func _add_enemy(kind: String, pos: Vector3, radius: float, boss: bool):
 	var node = Node3D.new()
@@ -296,62 +498,369 @@ func _setup_ui():
 	ctrl_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui.add_child(ctrl_root)
 
-	# --- HUD Gameplay (atas kiri) ---
+	# --- HUD Gameplay ala LEGO PS2 ---
+	# Kiri Atas: Badge Karakter + Hati + Stud
 	hud_panel = PanelContainer.new()
 	hud_panel.position = Vector2(16, 12)
-	hud_panel.custom_minimum_size = Vector2(560, 0)
-	var hs = _make_box(Color(0.05, 0.08, 0.16, 0.68), Color(1.0, 0.84, 0.31, 0.45), 14, 2, 8)
-	hs.content_margin_left = 16
-	hs.content_margin_right = 18
-	hs.content_margin_top = 10
-	hs.content_margin_bottom = 10
+	var hs = _make_box(Color(0.05, 0.08, 0.16, 0.78), Color(1.0, 0.84, 0.31, 0.55), 16, 2, 10)
+	hs.content_margin_left = 12
+	hs.content_margin_right = 16
+	hs.content_margin_top = 8
+	hs.content_margin_bottom = 8
 	hud_panel.add_theme_stylebox_override("panel", hs)
 	hud_panel.visible = false
 	hud_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ctrl_root.add_child(hud_panel)
 
-	info = Label.new()
-	info.custom_minimum_size = Vector2(540, 0)
-	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	info.add_theme_font_size_override("font_size", 19)
-	info.add_theme_constant_override("outline_size", 4)
-	info.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
-	info.add_theme_color_override("font_color", Color("f5f7ff"))
-	info.visible = false
-	hud_panel.add_child(info)
+	var hrow = HBoxContainer.new()
+	hrow.add_theme_constant_override("separation", 12)
+	hrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_panel.add_child(hrow)
 
-	hint_lbl = _label("", Vector2(0, 126), Vector2(1280, 34), 22, Color("fff59d"), HORIZONTAL_ALIGNMENT_CENTER)
-	hint_lbl.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	hint_lbl.offset_top = 122
-	hint_lbl.offset_bottom = 156
-	toast_lbl = _label("", Vector2(0, 600), Vector2(1280, 42), 24, Color("fff176"), HORIZONTAL_ALIGNMENT_CENTER)
+	hud_hero_badge = PanelContainer.new()
+	hud_hero_badge.add_theme_stylebox_override("panel", _make_box(Color("f9a825"), Color("fff59d"), 12, 2))
+	hud_hero_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hrow.add_child(hud_hero_badge)
+	hud_hero_lbl = Label.new()
+	hud_hero_lbl.text = "ROJALI"
+	hud_hero_lbl.add_theme_font_size_override("font_size", 15)
+	hud_hero_lbl.add_theme_color_override("font_color", Color("1c1500"))
+	hud_hero_badge.add_child(hud_hero_lbl)
+
+	var stat_col = VBoxContainer.new()
+	stat_col.add_theme_constant_override("separation", 2)
+	stat_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hrow.add_child(stat_col)
+
+	var top_stat = HBoxContainer.new()
+	top_stat.add_theme_constant_override("separation", 10)
+	top_stat.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stat_col.add_child(top_stat)
+
+	hud_hearts.clear()
+	var hearts_row = HBoxContainer.new()
+	hearts_row.add_theme_constant_override("separation", 4)
+	hearts_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_stat.add_child(hearts_row)
+	for hi in 3:
+		var hp_box = Panel.new()
+		hp_box.custom_minimum_size = Vector2(20, 18)
+		hp_box.add_theme_stylebox_override("panel", _make_box(Color("ef5350"), Color("ffcdd2"), 6, 2))
+		hp_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hearts_row.add_child(hp_box)
+		hud_hearts.append(hp_box)
+
+	var coin = Panel.new()
+	coin.custom_minimum_size = Vector2(18, 18)
+	coin.add_theme_stylebox_override("panel", _make_box(Color("ffca28"), Color("fff8e1"), 9, 2))
+	coin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_stat.add_child(coin)
+
+	hud_stud_lbl = Label.new()
+	hud_stud_lbl.text = "000000"
+	hud_stud_lbl.add_theme_font_size_override("font_size", 20)
+	hud_stud_lbl.add_theme_color_override("font_color", Color("ffd54f"))
+	hud_stud_lbl.add_theme_constant_override("outline_size", 4)
+	hud_stud_lbl.add_theme_color_override("font_outline_color", Color.BLACK)
+	top_stat.add_child(hud_stud_lbl)
+
+	info = Label.new()
+	info.add_theme_font_size_override("font_size", 13)
+	info.add_theme_color_override("font_color", Color("cfd8dc"))
+	info.visible = false
+	stat_col.add_child(info)
+
+	# Kanan Atas: Panel Misi + 3 Slot Artefak + Tombol Pause
+	var top_right = HBoxContainer.new()
+	top_right.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	top_right.offset_left = -430
+	top_right.offset_right = -16
+	top_right.offset_top = 12
+	top_right.offset_bottom = 96
+	top_right.alignment = BoxContainer.ALIGNMENT_END
+	top_right.add_theme_constant_override("separation", 8)
+	top_right.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ctrl_root.add_child(top_right)
+
+	mission_panel = PanelContainer.new()
+	var ms = _make_box(Color(0.05, 0.08, 0.16, 0.78), Color(0.50, 0.87, 0.92, 0.55), 14, 2, 8)
+	ms.content_margin_left = 12
+	ms.content_margin_right = 14
+	ms.content_margin_top = 7
+	ms.content_margin_bottom = 7
+	mission_panel.add_theme_stylebox_override("panel", ms)
+	mission_panel.visible = false
+	mission_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_right.add_child(mission_panel)
+
+	var mcol = VBoxContainer.new()
+	mcol.add_theme_constant_override("separation", 3)
+	mcol.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mission_panel.add_child(mcol)
+
+	var mtop = HBoxContainer.new()
+	mtop.add_theme_constant_override("separation", 8)
+	mtop.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mcol.add_child(mtop)
+
+	mission_chap_lbl = Label.new()
+	mission_chap_lbl.text = "BAB 1/7"
+	mission_chap_lbl.add_theme_font_size_override("font_size", 14)
+	mission_chap_lbl.add_theme_color_override("font_color", Color("80deea"))
+	mtop.add_child(mission_chap_lbl)
+
+	mission_dist_lbl = Label.new()
+	mission_dist_lbl.text = ""
+	mission_dist_lbl.add_theme_font_size_override("font_size", 14)
+	mission_dist_lbl.add_theme_color_override("font_color", Color("ffd54f"))
+	mtop.add_child(mission_dist_lbl)
+
+	hud_art_slots.clear()
+	var arow = HBoxContainer.new()
+	arow.add_theme_constant_override("separation", 4)
+	arow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mtop.add_child(arow)
+	for ai in 3:
+		var slot = PanelContainer.new()
+		slot.add_theme_stylebox_override("panel", _make_box(Color(0.12, 0.16, 0.24, 0.8), Color(0.45, 0.55, 0.65, 0.6), 6, 1))
+		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var sl = Label.new()
+		sl.text = ["I", "B", "T"][ai]
+		sl.add_theme_font_size_override("font_size", 11)
+		sl.add_theme_color_override("font_color", Color("90a4ae"))
+		slot.add_child(sl)
+		arow.add_child(slot)
+		hud_art_slots.append({"panel": slot, "lbl": sl})
+
+	mission_goal_lbl = Label.new()
+	mission_goal_lbl.custom_minimum_size = Vector2(280, 0)
+	mission_goal_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	mission_goal_lbl.add_theme_font_size_override("font_size", 13)
+	mission_goal_lbl.add_theme_color_override("font_color", Color("f1f5f9"))
+	mcol.add_child(mission_goal_lbl)
+
+	pause_btn = Button.new()
+	pause_btn.text = "II"
+	pause_btn.custom_minimum_size = Vector2(46, 46)
+	pause_btn.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	pause_btn.focus_mode = Control.FOCUS_NONE
+	pause_btn.add_theme_font_size_override("font_size", 18)
+	pause_btn.add_theme_color_override("font_color", Color("ffe082"))
+	pause_btn.add_theme_stylebox_override("normal", _make_box(Color(0.06, 0.10, 0.18, 0.82), Color("ffca28"), 12, 2))
+	pause_btn.add_theme_stylebox_override("hover", _make_box(Color(0.14, 0.20, 0.32, 0.92), Color("ffe082"), 12, 2))
+	pause_btn.add_theme_stylebox_override("pressed", _make_box(Color(0.25, 0.18, 0.04, 0.92), Color("ffe082"), 12, 2))
+	pause_btn.pressed.connect(_toggle_pause)
+	pause_btn.visible = false
+	top_right.add_child(pause_btn)
+
+	# Prompt kontekstual di bawah tengah (tuas / bangun / peti emas)
+	hint_panel = PanelContainer.new()
+	hint_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	hint_panel.offset_left = -210
+	hint_panel.offset_right = 210
+	hint_panel.offset_top = -170
+	hint_panel.offset_bottom = -126
+	var hps = _make_box(Color(0.08, 0.06, 0.02, 0.84), Color("ffca28"), 18, 2, 8)
+	hps.content_margin_left = 18
+	hps.content_margin_right = 18
+	hps.content_margin_top = 6
+	hps.content_margin_bottom = 6
+	hint_panel.add_theme_stylebox_override("panel", hps)
+	hint_panel.visible = false
+	hint_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ctrl_root.add_child(hint_panel)
+
+	hint_lbl = Label.new()
+	hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	hint_lbl.add_theme_font_size_override("font_size", 18)
+	hint_lbl.add_theme_color_override("font_color", Color("ffe082"))
+	hint_lbl.add_theme_constant_override("outline_size", 4)
+	hint_lbl.add_theme_color_override("font_outline_color", Color.BLACK)
+	hint_panel.add_child(hint_lbl)
+
+	toast_lbl = _label("", Vector2(0, 600), Vector2(1280, 42), 21, Color("fff176"), HORIZONTAL_ALIGNMENT_CENTER)
 	toast_lbl.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-	toast_lbl.offset_top = -120
-	toast_lbl.offset_bottom = -78
-	boss_lbl = _label("", Vector2(0, 360), Vector2(1280, 36), 24, Color("ff8a80"), HORIZONTAL_ALIGNMENT_CENTER)
-	boss_lbl.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	boss_lbl.offset_top = 200
-	boss_lbl.offset_bottom = 236
+	toast_lbl.offset_top = -116
+	toast_lbl.offset_bottom = -74
+
+	# Boss Health Bar ala PS2 (tengah bawah)
+	boss_panel = PanelContainer.new()
+	boss_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	boss_panel.offset_left = -220
+	boss_panel.offset_right = 220
+	boss_panel.offset_top = -72
+	boss_panel.offset_bottom = -18
+	var bps = _make_box(Color(0.10, 0.03, 0.08, 0.86), Color("ef5350"), 14, 2, 10)
+	bps.content_margin_left = 14
+	bps.content_margin_right = 14
+	bps.content_margin_top = 6
+	bps.content_margin_bottom = 6
+	boss_panel.add_theme_stylebox_override("panel", bps)
+	boss_panel.visible = false
+	boss_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ctrl_root.add_child(boss_panel)
+	var bcol = VBoxContainer.new()
+	bcol.add_theme_constant_override("separation", 3)
+	boss_panel.add_child(bcol)
+	boss_name_lbl = Label.new()
+	boss_name_lbl.text = "SI BADUT  •  BOS KOTA MALAM"
+	boss_name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	boss_name_lbl.add_theme_font_size_override("font_size", 14)
+	boss_name_lbl.add_theme_color_override("font_color", Color("ff8a80"))
+	bcol.add_child(boss_name_lbl)
+	boss_bar = ProgressBar.new()
+	boss_bar.min_value = 0
+	boss_bar.max_value = 6
+	boss_bar.value = 6
+	boss_bar.show_percentage = false
+	boss_bar.custom_minimum_size = Vector2(0, 14)
+	boss_bar.add_theme_stylebox_override("background", _make_box(Color(0.2, 0.06, 0.1, 0.9), Color(0, 0, 0, 0), 6, 0))
+	boss_bar.add_theme_stylebox_override("fill", _make_box(Color("e53935"), Color("ffcdd2"), 6, 1))
+	bcol.add_child(boss_bar)
+
+	boss_lbl = _label("", Vector2(0, 0), Vector2(10, 10), 14, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER)
 	boss_lbl.visible = false
-	waypoint_lbl = _label("", Vector2(0, 160), Vector2(1280, 32), 22, Color("80deea"), HORIZONTAL_ALIGNMENT_CENTER)
-	waypoint_lbl.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-	waypoint_lbl.offset_top = 158
-	waypoint_lbl.offset_bottom = 190
+	waypoint_lbl = _label("", Vector2(0, 160), Vector2(1280, 32), 20, Color("80deea"), HORIZONTAL_ALIGNMENT_CENTER)
 	waypoint_lbl.visible = false
+
+	# --- Overlay Intro Cerita (bisa dilewati) ---
+	intro_root = Control.new()
+	intro_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	intro_root.visible = false
+	ui.add_child(intro_root)
+
+	var letter_top = ColorRect.new()
+	letter_top.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	letter_top.offset_bottom = 68
+	letter_top.color = Color(0, 0, 0, 0.72)
+	letter_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	intro_root.add_child(letter_top)
+
+	var letter_bot = ColorRect.new()
+	letter_bot.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	letter_bot.offset_top = -124
+	letter_bot.color = Color(0, 0, 0, 0.78)
+	letter_bot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	intro_root.add_child(letter_bot)
+
+	var icard = VBoxContainer.new()
+	icard.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	icard.offset_top = -114
+	icard.offset_bottom = -16
+	icard.offset_left = 40
+	icard.offset_right = -210
+	icard.add_theme_constant_override("separation", 4)
+	icard.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	intro_root.add_child(icard)
+
+	intro_title = Label.new()
+	intro_title.text = "PETUALANGAN DIMULAI!"
+	intro_title.add_theme_font_size_override("font_size", 28)
+	intro_title.add_theme_color_override("font_color", Color("ffd54f"))
+	intro_title.add_theme_constant_override("outline_size", 6)
+	intro_title.add_theme_color_override("font_outline_color", Color.BLACK)
+	icard.add_child(intro_title)
+
+	intro_sub = Label.new()
+	intro_sub.text = ""
+	intro_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	intro_sub.add_theme_font_size_override("font_size", 19)
+	intro_sub.add_theme_color_override("font_color", Color("e3f2fd"))
+	icard.add_child(intro_sub)
+
+	var skip_btn = Button.new()
+	skip_btn.text = "LEWATI >>"
+	skip_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	skip_btn.offset_left = -180
+	skip_btn.offset_right = -28
+	skip_btn.offset_top = -88
+	skip_btn.offset_bottom = -34
+	skip_btn.focus_mode = Control.FOCUS_NONE
+	skip_btn.add_theme_font_size_override("font_size", 18)
+	skip_btn.add_theme_color_override("font_color", Color("1c1500"))
+	skip_btn.add_theme_stylebox_override("normal", _make_box(Color("ffca28"), Color("ff8f00"), 14, 2, 6, 4))
+	skip_btn.add_theme_stylebox_override("hover", _make_box(Color("ffd54f"), Color("ffa000"), 14, 2, 6, 4))
+	skip_btn.add_theme_stylebox_override("pressed", _make_box(Color("ffb300"), Color("e65100"), 14, 2, 2, 2))
+	skip_btn.pressed.connect(_finish_intro)
+	intro_root.add_child(skip_btn)
+
+	# --- Overlay Pause / Peta Misi 7 Bab ---
+	pause_root = Control.new()
+	pause_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pause_root.visible = false
+	ui.add_child(pause_root)
+
+	var pscrim = ColorRect.new()
+	pscrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pscrim.color = Color(0.02, 0.04, 0.10, 0.72)
+	pause_root.add_child(pscrim)
+
+	var pcenter = CenterContainer.new()
+	pcenter.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pause_root.add_child(pcenter)
+
+	var pcard = PanelContainer.new()
+	pcard.custom_minimum_size = Vector2(520, 0)
+	var pcs = _make_box(Color(0.05, 0.08, 0.16, 0.94), Color("ffca28"), 20, 2, 18)
+	pcs.content_margin_left = 26
+	pcs.content_margin_right = 26
+	pcs.content_margin_top = 20
+	pcs.content_margin_bottom = 20
+	pcard.add_theme_stylebox_override("panel", pcs)
+	pcenter.add_child(pcard)
+
+	var pcol = VBoxContainer.new()
+	pcol.add_theme_constant_override("separation", 10)
+	pcard.add_child(pcol)
+
+	var pt = Label.new()
+	pt.text = "PETA PETUALANGAN (7 BAB)"
+	pt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pt.add_theme_font_size_override("font_size", 26)
+	pt.add_theme_color_override("font_color", Color("ffd54f"))
+	pcol.add_child(pt)
+
+	pause_list = VBoxContainer.new()
+	pause_list.add_theme_constant_override("separation", 5)
+	pcol.add_child(pause_list)
+
+	var pbtns = HBoxContainer.new()
+	pbtns.add_theme_constant_override("separation", 10)
+	pbtns.alignment = BoxContainer.ALIGNMENT_CENTER
+	pcol.add_child(pbtns)
+
+	for pb_def in [
+		["LANJUTKAN", Color("ffca28"), Color("1c1500"), _toggle_pause],
+		["LIHAT TUJUAN", Color("1e88e5"), Color.WHITE, _peek_goal],
+		["ULANG", Color("e53935"), Color.WHITE, _quit_game]
+	]:
+		var pb = Button.new()
+		pb.text = pb_def[0]
+		pb.custom_minimum_size = Vector2(148, 46)
+		pb.focus_mode = Control.FOCUS_NONE
+		pb.add_theme_font_size_override("font_size", 16)
+		pb.add_theme_color_override("font_color", pb_def[2])
+		pb.add_theme_stylebox_override("normal", _make_box(pb_def[1], pb_def[1].darkened(0.28), 12, 2, 4, 4))
+		pb.add_theme_stylebox_override("hover", _make_box(pb_def[1].lightened(0.12), pb_def[1], 12, 2, 4, 4))
+		pb.add_theme_stylebox_override("pressed", _make_box(pb_def[1].darkened(0.22), pb_def[1].darkened(0.4), 12, 2, 2, 2))
+		pb.pressed.connect(pb_def[3])
+		pbtns.add_child(pb)
+
 	stage_banner = _label("", Vector2(0, 228), Vector2(1280, 70), 46, Color("ffd54f"), HORIZONTAL_ALIGNMENT_CENTER)
 	stage_banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	stage_banner.offset_left = -540
 	stage_banner.offset_right = 540
-	stage_banner.offset_top = 228
-	stage_banner.offset_bottom = 298
+	stage_banner.offset_top = 180
+	stage_banner.offset_bottom = 250
 	stage_banner.add_theme_constant_override("outline_size", 12)
 	stage_banner.modulate.a = 0.0
-	stage_sub = _label("", Vector2(0, 296), Vector2(1280, 40), 24, Color("e3f2fd"), HORIZONTAL_ALIGNMENT_CENTER)
+	stage_sub = _label("", Vector2(0, 296), Vector2(1280, 40), 22, Color("e3f2fd"), HORIZONTAL_ALIGNMENT_CENTER)
 	stage_sub.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	stage_sub.offset_left = -540
 	stage_sub.offset_right = 540
-	stage_sub.offset_top = 296
-	stage_sub.offset_bottom = 336
+	stage_sub.offset_top = 248
+	stage_sub.offset_bottom = 288
 	stage_sub.modulate.a = 0.0
 	win_lbl = _label("", Vector2(0, 420), Vector2(1280, 170), 34, Color("ffd54f"), HORIZONTAL_ALIGNMENT_CENTER)
 	win_lbl.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
@@ -638,9 +1147,11 @@ func _start(index: int):
 	playing = true
 	menu_root.hide()
 	hud_panel.visible = true
+	mission_panel.visible = true
+	pause_btn.visible = true
 	info.visible = true
-	toast_lbl.offset_top = -120
-	toast_lbl.offset_bottom = -78
+	toast_lbl.offset_top = -116
+	toast_lbl.offset_bottom = -74
 	stage_key = ""
 	for i in 2:
 		var p = players[i]
@@ -662,7 +1173,14 @@ func _start(index: int):
 	_setup_ps_controls()
 	if music and not music.playing:
 		music.play()
-	toast("Jelajahi Rimba & Kuil Kuno di barat, Kota Malam di timur. Cari 3 artefak LEGO!")
+	if not online:
+		intro_active = true
+		intro_t = 0.0
+		intro_shot = -1
+		intro_root.visible = true
+		ctrl_root.visible = false
+	else:
+		toast("Jelajahi Rimba & Kuil Kuno di barat, Kota Malam di timur. Cari 3 artefak LEGO!")
 
 func _host():
 	var peer = ENetMultiplayerPeer.new()
@@ -694,6 +1212,18 @@ func _input(event):
 	if not playing:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_ESCAPE or event.keycode == KEY_P:
+			if intro_active:
+				_finish_intro()
+			else:
+				_toggle_pause()
+			return
+		if intro_active:
+			if event.keycode == KEY_SPACE or event.keycode == KEY_ENTER:
+				_finish_intro()
+			return
+		if pause_root.visible:
+			return
 		match event.keycode:
 			KEY_SPACE:
 				_jump()
@@ -705,6 +1235,8 @@ func _input(event):
 				_action()
 			KEY_C, KEY_Q, KEY_TAB:
 				_switch()
+	if intro_active or pause_root.visible:
+		return
 	if event is InputEventJoypadButton and event.pressed:
 		match event.button_index:
 			JOY_BUTTON_A:
@@ -1011,6 +1543,7 @@ func _smash(i):
 	var kind: String = b["kind"]
 	node.queue_free()
 	_play("pecah")
+	_shake(0.28 if kind == "car" or kind == "gold_crate" else 0.16, 0.2)
 	_spawn_burst(origin + Vector3(0, 0.8, 0), color, 14 if kind == "car" else 9)
 	var n: int = b["studs"]
 	for k in n:
@@ -1039,6 +1572,8 @@ func _take_stud(id):
 		s["node"].queue_free()
 	stud_total += s["value"]
 	_play("koin")
+	if is_instance_valid(s["node"]):
+		_spawn_float_text(s["node"].position + Vector3(0, 0.8, 0), "+%d" % s["value"], Color("ffd54f") if s["value"] >= 100 else Color("fff8e1"))
 
 @rpc("any_peer", "call_local", "reliable")
 func _hit_enemy(i, dmg, knock_mult: float = 1.0):
@@ -1066,7 +1601,9 @@ func _hit_enemy(i, dmg, knock_mult: float = 1.0):
 	elif e["kind"] == "thug":
 		col = Color("5c6bc0")
 	_play("pukul")
+	_shake(0.24 if e["boss"] else 0.14, 0.14)
 	if e["hp"] <= 0:
+		_shake(0.42 if e["boss"] else 0.2, 0.26)
 		e["alive"] = false
 		e["node"].visible = false
 		e["atk"] = 0.0
@@ -1142,6 +1679,7 @@ func _pull_lever():
 		return
 	lever_pulled = true
 	_play("batu")
+	_shake(0.26, 0.35)
 	if world.lever_handle:
 		var tw = create_tween()
 		tw.tween_property(world.lever_handle, "rotation:z", 1.3, 0.35)
@@ -1213,6 +1751,7 @@ func _do_build(id):
 	if b.has("beam") and is_instance_valid(b["beam"]):
 		b["beam"].visible = false
 	_play("bangun")
+	_shake(0.25, 0.24)
 	match b["kind"]:
 		"bridge":
 			_build_bridge()
@@ -1239,6 +1778,35 @@ func _physics_process(delta: float):
 			cam.position = center + Vector3(sin(orbit_ang) * 14.0, 9.8 + sin(clock * 0.35) * 0.6, cos(orbit_ang) * 13.5)
 			cam.look_at(center, Vector3.UP)
 		return
+	if intro_active:
+		intro_t += delta
+		var shot = int(intro_t / 2.7)
+		if shot >= 3:
+			_finish_intro()
+			return
+		var shots = [
+			["3 ARTEFAK LEGO HILANG!", "Monumen Alun-Alun menunggu Idola Emas, Berlian Menara, dan Topeng Kuno.", Vector3(0, 1.5, -5), Vector3(0, 11.5, 13.5)],
+			["1. RIMBA & KUIL KUNO (BARAT)", "Bangun jembatan, tarik tuas merah, dan masuk ke Kuil Kuno untuk Idola Emas.", Vector3(-28, 1.0, -24), Vector3(-16, 15.0, 6.0)],
+			["2. KOTA MALAM & DERMAGA (TIMUR)", "Naiki menara Berlian, kalahkan Si Badut, dan pecahkan peti emas untuk Topeng Kuno.", Vector3(44, 1.8, -10), Vector3(28, 16.0, 14.0)],
+		]
+		if shot != intro_shot:
+			intro_shot = shot
+			intro_title.text = shots[shot][0]
+			intro_sub.text = shots[shot][1]
+			_play("bab")
+		var sh_t: Vector3 = shots[shot][2]
+		var sh_c: Vector3 = shots[shot][3] + Vector3(sin(intro_t * 0.5) * 2.5, 0, cos(intro_t * 0.4) * 1.6)
+		cam.position = cam.position.lerp(sh_c, clampf(delta * 2.8, 0.0, 1.0))
+		cam.look_at(sh_t, Vector3.UP)
+		return
+	if pause_root.visible:
+		return
+	if look_goal_t > 0.0:
+		look_goal_t = maxf(look_goal_t - delta, 0.0)
+	if shake_t > 0.0:
+		shake_t = maxf(shake_t - delta, 0.0)
+		if shake_t <= 0.0:
+			shake_amp = 0.0
 	cooldown -= delta
 	kick_cd -= delta
 	act_cd -= delta
@@ -1496,11 +2064,15 @@ func _artifacts_check():
 func _camera_update(delta: float):
 	var p = players[_cur()]
 	var target = p.position + Vector3(0, 1.5, 0)
+	if look_goal_t > 0.0 and stage_has_target:
+		target = stage_target + Vector3(0, 1.5, 0)
 	var look = Vector3.ZERO
-	if p.velocity.length() > 1.0:
+	if look_goal_t <= 0.0 and p.velocity.length() > 1.0:
 		look = Vector3(p.velocity.x, 0.0, p.velocity.z) * 0.2
 	var desired = _camera_clear(target, target + Vector3(0, 12.5, 10.5) + look)
-	cam.position = cam.position.lerp(desired, clamp(delta * 7.0, 0.0, 1.0))
+	cam.position = cam.position.lerp(desired, clamp(delta * (3.5 if look_goal_t > 0.0 else 7.0), 0.0, 1.0))
+	if shake_t > 0.0:
+		cam.position += Vector3(sin(clock * 67.0), cos(clock * 53.0), 0.0) * shake_amp * (shake_t / 0.2)
 	cam.look_at(target + look * 0.5, Vector3.UP)
 
 func _camera_clear(target: Vector3, desired: Vector3) -> Vector3:
@@ -1577,33 +2149,34 @@ func _boss_alive() -> bool:
 ## Daftar bab / stage petualangan yang mengikuti progres pemain.
 func _get_stage() -> Dictionary:
 	if won:
-		return {"key": "free", "title": "BEBAS JELAJAH", "sub": "Semua bab selesai - dunia LEGO terbuka untukmu",
-			"goal": "Tujuan: Jelajahi bebas, kumpulkan stud, atau ulangi aksi seru!", "target": Vector3.ZERO, "has": false}
+		return {"key": "free", "num": "SELESAI", "title": "BEBAS JELAJAH", "sub": "Semua bab selesai - dunia LEGO terbuka untukmu",
+			"goal": "Jelajahi bebas & kumpulkan semua stud!", "target": Vector3.ZERO, "has": false}
 	if artifacts_got >= 3:
-		return {"key": "monument", "title": "BAB 7 - MONUMEN LEGO", "sub": "Alun-Alun LEGO",
-			"goal": "Tujuan: Kembali ke Alun-Alun dan bangun Monumen LEGO (AKSI).", "target": Vector3(0, 0, -5), "has": true}
+		return {"key": "monument", "num": "BAB 7/7", "title": "MONUMEN LEGO", "sub": "Alun-Alun LEGO",
+			"goal": "Kembali ke Alun-Alun & bangun Monumen (R1)", "target": Vector3(0, 0, -5), "has": true}
 	if not _art_taken(0):
 		if not _build_done("bridge"):
-			return {"key": "bridge", "title": "BAB 1 - JEMBATAN RIMBA", "sub": "Rimba Tropis di barat Alun-Alun",
-				"goal": "Tujuan: Bangun jembatan LEGO (AKSI) untuk menyeberangi sungai rimba.", "target": Vector3(-18, 0, 4.6), "has": true}
+			return {"key": "bridge", "num": "BAB 1/7", "title": "JEMBATAN RIMBA", "sub": "Rimba Tropis di barat Alun-Alun",
+				"goal": "Bangun jembatan LEGO di tepi sungai (R1)", "target": Vector3(-18, 0, 4.6), "has": true}
 		if not lever_pulled:
-			return {"key": "lever", "title": "BAB 2 - TUAS KUIL", "sub": "Rimba Selatan",
-				"goal": "Tujuan: Seberangi jembatan dan tarik tuas merah pembuka gerbang kuil.", "target": world.lever_pos, "has": true}
-		return {"key": "idol", "title": "BAB 3 - IDOLA EMAS", "sub": "Kuil Kuno di ujung rimba",
-			"goal": "Tujuan: Masuk ke Kuil Kuno dan ambil Idola Emas dari altar.", "target": Vector3(-38, 2.15, -52), "has": true}
+			return {"key": "lever", "num": "BAB 2/7", "title": "TUAS KUIL", "sub": "Rimba Selatan",
+				"goal": "Seberangi jembatan & tarik tuas merah (R1)", "target": world.lever_pos, "has": true}
+		return {"key": "idol", "num": "BAB 3/7", "title": "IDOLA EMAS", "sub": "Kuil Kuno di ujung rimba",
+			"goal": "Masuk ke kuil & ambil Idola Emas", "target": Vector3(-38, 2.15, -52), "has": true}
 	if not _art_taken(1):
-		var h1 := "Tujuan: Ke Kota Malam, bangun tangga LEGO (AKSI) di timur kota, lalu naik ke puncak menara untuk Berlian."
-		if _build_done("ramp"):
-			h1 = "Tujuan: Naik tangga LEGO ke puncak menara dan ambil Berlian."
-		return {"key": "diamond", "title": "BAB 4 - BERLIAN MENARA", "sub": "Kota Malam", "goal": h1, "target": Vector3(54, 5.95, -36), "has": true}
+		if not _build_done("ramp"):
+			return {"key": "ramp", "num": "BAB 4/7", "title": "TANGGA MENARA", "sub": "Kota Malam (Timur)",
+				"goal": "Bangun tangga LEGO di timur kota (R1)", "target": Vector3(54, 0, -19.5), "has": true}
+		return {"key": "diamond", "num": "BAB 4/7", "title": "BERLIAN MENARA", "sub": "Puncak Menara Kota Malam",
+			"goal": "Naiki tangga & ambil Berlian", "target": Vector3(54, 5.95, -36), "has": true}
 	if not _art_taken(2):
 		if _boss_alive():
-			return {"key": "boss", "title": "BAB 5 - SI BADUT", "sub": "Kota Malam",
-				"goal": "Tujuan: Kalahkan Si Badut di persimpangan kota, lalu menuju dermaga.", "target": world.boss_spawn, "has": true}
-		return {"key": "mask", "title": "BAB 6 - TOPENG KUNO", "sub": "Dermaga & Gudang",
-			"goal": "Tujuan: Hancurkan peti emas raksasa di dermaga dan ambil Topeng Kuno.", "target": Vector3(53, 0, 20), "has": true}
-	return {"key": "monument", "title": "BAB 7 - MONUMEN LEGO", "sub": "Alun-Alun LEGO",
-		"goal": "Tujuan: Kembali ke Alun-Alun dan bangun Monumen LEGO (AKSI).", "target": Vector3(0, 0, -5), "has": true}
+			return {"key": "boss", "num": "BAB 5/7", "title": "BOS: SI BADUT", "sub": "Persimpangan Kota Malam",
+				"goal": "Kalahkan Si Badut!", "target": world.boss_spawn, "has": true}
+		return {"key": "mask", "num": "BAB 6/7", "title": "TOPENG KUNO", "sub": "Gudang Dermaga",
+			"goal": "Pecahkan peti emas (□) & ambil Topeng", "target": Vector3(53, 0, 20), "has": true}
+	return {"key": "monument", "num": "BAB 7/7", "title": "MONUMEN LEGO", "sub": "Alun-Alun LEGO",
+		"goal": "Kembali ke Alun-Alun & bangun Monumen (R1)", "target": Vector3(0, 0, -5), "has": true}
 
 func _update_stage(delta: float):
 	var st = _get_stage()
@@ -1613,77 +2186,110 @@ func _update_stage(delta: float):
 		stage_goal = st["goal"]
 		stage_target = st["target"]
 		stage_has_target = st["has"]
-		stage_banner.text = st["title"]
+		mission_chap_lbl.text = "%s • %s" % [st["num"], st["title"]]
+		mission_goal_lbl.text = st["goal"]
+		stage_banner.text = "%s - %s" % [st["num"], st["title"]]
 		stage_sub.text = st["sub"]
-		banner_t = 3.6 if playing and stage_key != "bridge" else 3.6
+		banner_t = 3.2
 		if guide_beam and is_instance_valid(guide_beam):
 			guide_beam.visible = stage_has_target and playing
 			if stage_has_target:
 				guide_beam.position = stage_target + Vector3(0, 3.3, 0)
-		if playing:
+		if is_instance_valid(goal_ring):
+			goal_ring.visible = stage_has_target and playing
+			if stage_has_target:
+				goal_ring.position = Vector3(stage_target.x, stage_target.y + 0.08, stage_target.z)
+		_rebuild_guide_trail(stage_target)
+		if playing and not intro_active:
 			_play("bab")
 	if banner_t > 0.0:
 		banner_t = max(banner_t - delta, 0.0)
 		var shown = clampf(banner_t / 0.7, 0.0, 1.0) if banner_t < 0.7 else 1.0
 		stage_banner.modulate.a = shown
 		stage_sub.modulate.a = shown
-		stage_banner.position.y = 228.0 - (1.0 - shown) * 14.0
-		stage_sub.position.y = 296.0 - (1.0 - shown) * 14.0
+		stage_banner.position.y = 180.0 - (1.0 - shown) * 14.0
+		stage_sub.position.y = 248.0 - (1.0 - shown) * 14.0
 	else:
 		stage_banner.modulate.a = 0.0
 		stage_sub.modulate.a = 0.0
-	# Penunjuk arah & jarak ke tujuan
+	# Sembunyikan label ASCII lama; gunakan Panah 3D emas + jarak di Mission Card
+	waypoint_lbl.visible = false
 	if playing and stage_has_target and stage_key != "free":
 		var p: Vector3 = players[_cur()].position
 		var dx = stage_target.x - p.x
 		var dz = stage_target.z - p.z
 		var dist = Vector2(dx, dz).length()
-		var arrows = ["^", "/", ">", "\\", "v", "\\", "<", "/"]
-		var ang = atan2(dx, -dz)
-		var ai = int(round(ang / (PI / 4.0))) % 8
-		if ai < 0:
-			ai += 8
-		waypoint_lbl.text = "%s  %s   -   %d m   %s" % [arrows[ai], stage_title, int(dist), "DI SINI" if dist < 2.2 else ""]
-		waypoint_lbl.visible = banner_t <= 0.0
+		mission_dist_lbl.text = "%dm" % int(dist) if dist >= 2.5 else "DI SINI!"
+		if is_instance_valid(guide_arrow):
+			guide_arrow.visible = dist > 2.4
+			var bob = sin(clock * 4.5) * 0.14
+			guide_arrow.position = p + Vector3(0, 2.7 + bob, 0)
+			guide_arrow.rotation.y = atan2(dx, dz)
 	else:
-		waypoint_lbl.visible = false
-	# Denyut beacon tujuan
+		mission_dist_lbl.text = ""
+		if is_instance_valid(guide_arrow):
+			guide_arrow.visible = false
+	# Denyut beacon, cincin tujuan, & jejak chevron emas
 	if guide_beam and is_instance_valid(guide_beam) and guide_beam.visible:
 		var s = 1.0 + sin(clock * 3.0) * 0.12
 		guide_beam.scale = Vector3(s, 1.0, s)
+	if is_instance_valid(goal_ring) and goal_ring.visible:
+		var rs = 1.0 + sin(clock * 4.0) * 0.16
+		goal_ring.scale = Vector3(rs, 1.0, rs)
+	for ti in trail_nodes.size():
+		var tn = trail_nodes[ti]
+		if is_instance_valid(tn):
+			var wave = 0.25 + sin(clock * 5.0 - ti * 0.55) * 0.08
+			tn.position.y = wave
 
 func _update_hud():
 	var p = players[_cur()]
-	var hp = p.get_meta("hp", 3)
+	var hp = int(p.get_meta("hp", 3))
 	var pos: Vector3 = p.position
-	var goal = ""
-	if won:
-		goal = "Petualangan selesai! Jelajahi dunia bebas sesuka hati."
-	elif artifacts_got < 3:
-		goal = "Cari 3 artefak LEGO (%d/3): kuil barat, menara timur & dermaga." % artifacts_got
-	else:
-		goal = "Bangun Monumen LEGO di Alun-Alun (AKSI)."
-	goal = stage_goal
-	info.text = "LEGO POSTMAN   STUD %06d   ARTEFAK %d/3   NYAWA %d/3\nZona: %s\n%s" % [stud_total, artifacts_got, hp, world.zone_name(pos), goal]
+	# Badge karakter aktif (Rojali / Kelelawar)
+	var is_explorer = (_cur() == 0)
+	hud_hero_lbl.text = "ROJALI" if is_explorer else "KELELAWAR"
+	hud_hero_lbl.add_theme_color_override("font_color", Color("1c1500") if is_explorer else Color("e3f2fd"))
+	hud_hero_badge.add_theme_stylebox_override("panel", _make_box(Color("f9a825") if is_explorer else Color("1e3a5f"), Color("fff59d") if is_explorer else Color("64b5f6"), 12, 2))
+	# 3 Hati merah ala LEGO PS2
+	for hi in hud_hearts.size():
+		var on = hi < hp
+		hud_hearts[hi].add_theme_stylebox_override("panel", _make_box(Color("ef5350") if on else Color(0.22, 0.22, 0.28, 0.7), Color("ffcdd2") if on else Color(0.4, 0.4, 0.45, 0.5), 6, 2))
+	hud_stud_lbl.text = "%06d" % stud_total
+	info.text = world.zone_name(pos)
+	# 3 Slot Artefak (I = Idola, B = Berlian, T = Topeng)
+	for ai in 3:
+		var got = _art_taken(ai)
+		var slot_d = hud_art_slots[ai]
+		slot_d["panel"].add_theme_stylebox_override("panel", _make_box(Color("ffca28") if got else Color(0.12, 0.16, 0.24, 0.8), Color("fff8e1") if got else Color(0.45, 0.55, 0.65, 0.6), 6, 1))
+		slot_d["lbl"].add_theme_color_override("font_color", Color("1c1500") if got else Color("90a4ae"))
+	# Prompt kontekstual tombol
 	var hint = ""
-	if not lever_pulled and Vector2(pos.x - world.lever_pos.x, pos.z - world.lever_pos.z).length() < 2.8:
-		hint = "AKSI: tarik tuas pembuka gerbang kuil"
+	if not lever_pulled and Vector2(pos.x - world.lever_pos.x, pos.z - world.lever_pos.z).length() < 3.0:
+		hint = "[R1] TARIK TUAS KUIL"
 	for b in world.builds:
-		if not b["done"] and Vector2(pos.x - b["pos"].x, pos.z - b["pos"].z).length() < 3.2:
+		if not b["done"] and Vector2(pos.x - b["pos"].x, pos.z - b["pos"].z).length() < 3.4:
 			if b["kind"] == "monument":
-				hint = "AKSI: bangun Monumen LEGO!" if artifacts_got >= 3 else "AKSI: bangun Monumen LEGO (butuh 3/3 artefak)"
+				hint = "[R1] BANGUN MONUMEN LEGO!" if artifacts_got >= 3 else "BUTUH 3/3 ARTEFAK (%d/3)" % artifacts_got
 			elif b["kind"] == "bridge":
-				hint = "AKSI: bangun jembatan LEGO melintasi sungai"
+				hint = "[R1] BANGUN JEMBATAN LEGO"
 			elif b["kind"] == "ramp":
-				hint = "AKSI: bangun tangga LEGO ke menara"
+				hint = "[R1] BANGUN TANGGA MENARA"
+	if hint == "" and not _art_taken(2) and Vector2(pos.x - 53.0, pos.z - 20.0).length() < 3.8:
+		hint = "[□] HANCURKAN PETI EMAS"
 	hint_lbl.text = hint
-	var boss_text = ""
+	hint_panel.visible = hint != ""
+	# Boss health bar ala PS2 di bawah tengah
+	var show_boss = false
 	for e in enemies:
-		if e["boss"] and e["alive"] and e["node"].position.distance_to(pos) < 16.0:
-			boss_text = "SI BADUT  HP: %d/%d" % [e["hp"], e["max_hp"]]
+		if e["boss"] and e["alive"] and e["node"].position.distance_to(pos) < 18.0:
+			boss_bar.max_value = int(e["max_hp"])
+			boss_bar.value = int(e["hp"])
+			boss_name_lbl.text = "SI BADUT  •  HP %d/%d" % [int(e["hp"]), int(e["max_hp"])]
+			show_boss = true
 			break
-	boss_lbl.text = boss_text
-	boss_lbl.visible = boss_text != ""
+	boss_panel.visible = show_boss
+	boss_lbl.visible = false
 
 # ---------- efek & bangunan LEGO ----------
 func _spawn_burst(origin: Vector3, color: Color, count: int):
