@@ -26,6 +26,8 @@ var lobby_names: Array = []
 var menu: Control
 var preview: Node3D
 var paused := false
+var view_mode := 0      # kamera: dekat-sedang, jauh, rendah
+const VIEWS = [Vector2(9.0, 5.5), Vector2(13.0, 8.5), Vector2(6.5, 3.2)]
 var result_wait := 0.0
 var mode := "biasa"      # biasa, turnamen, waktu
 var cup_round := 0
@@ -58,6 +60,7 @@ func _ready():
 	sfx = audio["sfx"]
 	music = audio["music"]
 	AudioLib._effect(self, sfx, "klik", [[0.0, 0.06, 660, 880]])
+	AudioLib._effect(self, sfx, "klakson", [[0.0, 0.18, 392, 392], [0.22, 0.3, 392, 392]])
 	apply_audio()
 	cam = Camera3D.new()
 	cam.fov = 60
@@ -327,8 +330,24 @@ func _pressed(n: String):
 			paused = true
 			menu.pause_page()
 		return
-	if state != "race" or countdown > 0.0:
+	if state != "race":
 		return
+	if n == "KAMERA":
+		view_mode = (view_mode + 1) % VIEWS.size()
+	elif n == "KLAKSON":
+		_play("klakson")
+	if countdown > 0.0:
+		return
+	if n == "RESET" and cars[me].finish_time <= 0.0:
+		var c = cars[me]  # kembali ke tengah jalan, mulai dari diam
+		var t: Vector2 = track.tangent(c.seg)
+		c.pos = track.points[c.seg]
+		c.yaw = atan2(t.x, t.y)
+		c.speed = 0.0
+		c.spin = 0.0
+		c.show_now()
+		c.reset_physics_interpolation()
+		_snap_camera()
 	if n == "SKILL" or n == "ITEM":
 		if is_host():
 			_use(me, n)
@@ -413,6 +432,7 @@ func _item(i: int, item: String, target: int):
 			oils.append({"node": node, "pos": p, "age": 0.0})
 		"ROKET":
 			var node = Node3D.new()
+			node.position = Vector3(c.pos.x, 1.0, c.pos.y)
 			world.add_child(node)
 			Lego.brick(node, Vector3.ZERO, Vector3(0.6, 0.6, 1.6), Color("e53935"), false, true)
 			Lego.brick(node, Vector3(0, 0, -1.0), Vector3(0.4, 0.4, 0.4), Color("ffca28"), false, true)
@@ -608,6 +628,7 @@ func _move_things(delta: float):
 func _burst(at: Vector3):
 	for k in 12:
 		var bit = Lego.brick(world, at, Vector3.ONE * 0.45, Color("ff7043") if k % 2 == 0 else Color("ffd54f"), false, true)
+		bit.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		var away = Vector3(cos(k * 0.53), 0.3 + (k % 3) * 0.4, sin(k * 0.53)) * 3.0
 		var t = bit.create_tween()
 		t.tween_property(bit, "position", at + away, 0.35)
@@ -618,13 +639,13 @@ func _snap_camera():
 	var c = cars[me]
 	var f = c.forward()
 	cam.h_offset = 0.0
-	cam.position = Vector3(c.pos.x - f.x * 9.0, 5.5, c.pos.y - f.y * 9.0)
+	cam.position = Vector3(c.pos.x - f.x * VIEWS[view_mode].x, VIEWS[view_mode].y, c.pos.y - f.y * VIEWS[view_mode].x)
 	cam.look_at(Vector3(c.pos.x + f.x * 5.0, 1.0, c.pos.y + f.y * 5.0))
 
 func _camera(delta: float):
 	var c = cars[me]
 	var f = c.forward()
-	var want = Vector3(c.pos.x - f.x * 9.0, 5.5, c.pos.y - f.y * 9.0)
+	var want = Vector3(c.pos.x - f.x * VIEWS[view_mode].x, VIEWS[view_mode].y, c.pos.y - f.y * VIEWS[view_mode].x)
 	cam.position = cam.position.lerp(want, 1.0 - exp(-7.0 * delta))
 	# pandangan melebar saat turbo, layar bergetar saat kena
 	cam.fov = lerpf(cam.fov, 68.0 + c.speed * 0.25 + (14.0 if c.boost > 0.0 else 0.0), 1.0 - exp(-5.0 * delta))
@@ -642,9 +663,12 @@ func _order() -> Array:
 func _hud():
 	var c = cars[me]
 	var lap = clampi(int(c.progress / track.size()) + 1, 1, laps)
-	info.text = "POSISI %d/%d    PUTARAN %d/%d    %02d:%02d" % [_order().find(c) + 1, cars.size(), lap, laps, int(race_time) / 60, int(race_time) % 60]
-	hud.map.dots = cars.map(func(o): return [o.pos, Color(Car.LIST[o.kind]["color"]), o.index == me])
-	hud.map.queue_redraw()
+	info.text = "FPS %d\nWaktu %02d:%02d\nPutaran %d/%d" % [Engine.get_frames_per_second(), int(race_time) / 60, int(race_time) % 60, lap, laps]
+	hud.speedo.set_speed(int(absf(c.speed) * 6.0))
+	if Engine.get_physics_frames() % 6 == 0:  # peta cukup 10 kali per detik
+		hud.place.text = "%d/%d" % [_order().find(c) + 1, cars.size()]
+		hud.map.dots = cars.map(func(o): return [o.pos, Color(Car.LIST[o.kind]["color"]), o.index == me])
+		hud.map.queue_redraw()
 	hud.set_text("ITEM", c.item if c.item != "" else "ITEM")
 	hud.set_text("SKILL", Car.LIST[c.kind]["skill"] if c.skill_cd <= 0.0 else "%d dtk" % ceili(c.skill_cd))
 

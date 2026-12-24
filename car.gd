@@ -108,6 +108,7 @@ func place(track, s: float, side: float) -> void:
 	progress = s - track.size() if s > track.size() * 0.5 else s
 	speed = 0.0
 	show_now()
+	reset_physics_interpolation()
 
 func forward() -> Vector2:
 	return Vector2(sin(yaw), cos(yaw))

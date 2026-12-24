@@ -23,7 +23,9 @@ static func cycle(scene: Node) -> String:
 static func apply(scene: Node) -> void:
 	var q = level()
 	var vp = scene.get_viewport()
-	vp.scaling_3d_scale = [0.65, 1.0, 1.0][q]
+	# 3D digambar paling tinggi 540p / 720p / 1080p, berapa pun resolusi layar HP
+	var screen: float = maxf(vp.get_visible_rect().size.y, DisplayServer.window_get_size().y)
+	vp.scaling_3d_scale = clampf([540.0, 720.0, 1080.0][q] / screen, 0.4, 1.0)
 	vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][q]
 	RenderingServer.directional_shadow_atlas_set_size([1024, 2048, 4096][q], true)
 	Engine.max_fps = [30, 60, 60][q]
@@ -42,13 +44,15 @@ static func _set_if(obj: Object, prop: String, allow: bool) -> void:
 static func _walk(n: Node, q: int, keep_lights: bool) -> void:
 	if n is DirectionalLight3D:
 		_set_if(n, "shadow_enabled", q > 0)
-		n.directional_shadow_max_distance = 35.0 if q == 1 else 80.0
+		n.directional_shadow_max_distance = 35.0 if q == 1 else 70.0
+		# bawaan Godot menggambar bayangan 4 kali: terlalu berat untuk HP
+		n.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if q < 2 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	elif (n is OmniLight3D or n is SpotLight3D) and not keep_lights:
 		_set_if(n, "visible", q == 2)
 	elif n is MultiMeshInstance3D and n.name.begins_with("rumput"):
 		n.visible = q > 0
 	elif n is WorldEnvironment and n.environment:
-		_set_if(n.environment, "adjustment_enabled", q > 0)
+		_set_if(n.environment, "adjustment_enabled", q == 2)
 		for prop in ["glow_enabled", "ssao_enabled", "ssil_enabled", "ssr_enabled", "volumetric_fog_enabled"]:
 			_set_if(n.environment, prop, q == 2)
 	for child in n.get_children():

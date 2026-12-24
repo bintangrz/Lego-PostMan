@@ -295,10 +295,11 @@ func settings_page() -> void:
 func help_page() -> void:
 	_page("help", "CARA MAIN", 620, true)
 	var lines = [
-		"Stick kiri hanya untuk belok kanan dan kiri.",
+		"Panah kiri dan kanan untuk belok.",
 		"GAS: tahan untuk melaju. MUNDUR: berjalan ke belakang.",
 		"DRIFT: tahan saat belok (ikut nge-gas); dilepas setelah agak lama = dorongan.",
 		"REM: berhenti cepat sebelum tikungan tajam.",
+		"Tombol kecil kiri: ganti kamera, klakson, kembali ke jalan.",
 		"SKILL: jurus khas mobil, terisi ulang tiap 14 detik.",
 		"ITEM: ambil kotak kuning, lalu tekan untuk dipakai.",
 		"ROKET kejar lawan, OLI bikin selip, TURBO ngebut, PERISAI kebal.",
