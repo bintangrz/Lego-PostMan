@@ -1,43 +1,63 @@
 extends Node3D
+## LEGO PostMan — petualangan open world ala LEGO Indiana Jones & LEGO Batman.
+## Dua karakter LEGO: Rojali (petualang, cambuk) & Kelelawar (pahlawan kota, batarang).
+## Kumpulkan 3 artefak di Rimba-Kuil & Kota Malam, lalu bangun Monumen LEGO di Alun-Alun.
 
+const Lego = preload("res://lego.gd")
+const WorldScript = preload("res://world.gd")
+const AudioLib = preload("res://audio.gd")
 const PORT = 24567
-const SPAWN = [Vector3(-2, 1, 14), Vector3(2, 1, 14)]
 
+var world
 var players = []
+var enemies = []
+var studs = {}
+var stud_total = 0
+var artifacts_got = 0
+var lever_pulled = false
 var me = 0
+var active = 0
 var online = false
 var playing = false
-var packages = []
-var got = 0
-var bridge_built = false
-var raptor
-var bait
-var bait_time = 0.0
-var cam
-var ui
-var menu
-var info
-var ip_box
+var won = false
+var clock = 0.0
+var cooldown = 0.0
+var act_cd = 0.0
+var cam: Camera3D
+var ui: CanvasLayer
+var title_lbl: Label
+var sub_lbl: Label
+var guide_lbl: Label
+var keys_lbl: Label
+var menu: VBoxContainer
+var info: Label
+var hint_lbl: Label
+var toast_lbl: Label
+var boss_lbl: Label
+var win_lbl: Label
+var ip_box: LineEdit
+var toast_t = 0.0
 var stick_id = -1
 var stick_start = Vector2.ZERO
 var stick = Vector2.ZERO
 var buttons = {}
-var breakables = []
-var coins = {}
-var stamps = 0
-var flames = []
 var sfx = {}
-var music
-var clock = 0.0
-var won = false
-var cooldown = 0.0
+var music: AudioStreamPlayer
 
 func _ready():
-	_audio()
-	_world()
-	_menu()
+	world = WorldScript.new()
+	add_child(world)
+	world.build()
+	_setup_audio()
+	_setup_studs()
+	for i in 2:
+		players.append(_make_actor(i))
+	_spawn_enemies()
+	_setup_camera()
+	_setup_ui()
 	multiplayer.peer_connected.connect(func(_id):
-		if multiplayer.is_server(): _start(0))
+		if multiplayer.is_server():
+			_start(0))
 	multiplayer.connected_to_server.connect(func(): _start(1))
 	multiplayer.connection_failed.connect(_quit_game)
 	multiplayer.server_disconnected.connect(_quit_game)
@@ -47,446 +67,171 @@ func _quit_game():
 	multiplayer.multiplayer_peer = null
 	get_tree().reload_current_scene()
 
-# ---------- dunia balok ----------
-func _mat(color):
-	var m = StandardMaterial3D.new()
-	m.albedo_color = color
-	m.roughness = 0.6
-	return m
+func _setup_audio():
+	var a = AudioLib.build(self)
+	sfx = a["sfx"]
+	music = a["music"]
 
-func _brick(parent, pos, size, color, studs = true):
-	var mesh = MeshInstance3D.new()
-	var box = BoxMesh.new()
-	box.size = size
-	mesh.mesh = box
-	mesh.material_override = _mat(color)
-	mesh.position = pos
-	parent.add_child(mesh)
-	if studs:
-		var stud = CylinderMesh.new()
-		stud.top_radius = 0.18
-		stud.bottom_radius = 0.18
-		stud.height = 0.12
-		for x in int(size.x):
-			for z in int(size.z):
-				var s = MeshInstance3D.new()
-				s.mesh = stud
-				s.material_override = mesh.material_override
-				s.position = Vector3(x - size.x / 2 + 0.5, size.y / 2 + 0.06, z - size.z / 2 + 0.5)
-				mesh.add_child(s)
-	return mesh
+func _play(sound: String):
+	if sfx.has(sound):
+		sfx[sound].play()
 
-func _solid(pos, size, color):
-	var body = StaticBody3D.new()
-	body.position = pos
-	add_child(body)
-	var col = CollisionShape3D.new()
-	var shape = BoxShape3D.new()
-	shape.size = size
-	col.shape = shape
-	body.add_child(col)
-	_brick(body, Vector3.ZERO, size, color)
+func _setup_studs():
+	for id in world.studs.keys():
+		var s = world.studs[id]
+		studs[id] = {"node": s["node"], "value": s["value"], "taken": false, "home": s["pos"]}
 
-func _world():
-	var env = WorldEnvironment.new()
-	env.environment = Environment.new()
-	var sky = Sky.new()
-	sky.sky_material = ProceduralSkyMaterial.new()
-	env.environment.background_mode = Environment.BG_SKY
-	env.environment.sky = sky
-	env.environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.environment.ambient_light_color = Color("9fb4d0")
-	env.environment.ambient_light_energy = 0.3
-	env.environment.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
-	env.environment.fog_enabled = true
-	env.environment.fog_light_color = Color("b9d8c2")
-	env.environment.fog_density = 0.0015
-	add_child(env)
-	var sun = DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-55, -35, 0)
-	sun.shadow_enabled = true
-	sun.light_energy = 0.6
-	sun.light_color = Color("fff1d6")
-	sky.sky_material.sky_top_color = Color("3d7fd1")
-	add_child(sun)
-	_brick(self, Vector3(0, -2.5, 0), Vector3(120, 1, 120), Color("1e88e5"), false)
-	_solid(Vector3(0, -0.5, 8), Vector3(24, 1, 18), Color("43a047"))
-	_solid(Vector3(0, -0.5, -16), Vector3(24, 1, 18), Color("2e7d32"))
-	for p in [Vector3(-10, 0, 14), Vector3(10, 0, 8), Vector3(-9, 0, 2), Vector3(9, 0, -9), Vector3(-10, 0, -18), Vector3(6, 0, -21)]:
-		_solid(p + Vector3(0, 1, 0), Vector3(1, 2, 1), Color("6d4c41"))
-		for i in 3:
-			_brick(self, p + Vector3(0, 2.3 + i * 0.6, 0), Vector3(4 - i, 0.6, 4 - i), Color("66bb6a"))
-	_brick(self, Vector3(0, 0.6, 16), Vector3(1, 1.2, 1), Color("e53935"))
-	for p in [Vector3(7, 0.5, 6), Vector3(-7, 0.5, -12), Vector3(7, 0.5, -18)]:
-		var box = _brick(self, p, Vector3(1, 1, 1), Color("ffb300"))
-		packages.append(box)
-	_forest()
-	_temple()
-	_breakables()
-	raptor = _dino()
-	raptor.position = Vector3(0, 0, -18)
-	for i in 2:
-		players.append(_person(i))
-	cam = Camera3D.new()
-	add_child(cam)
-	cam.position = Vector3(0, 13, 26)
-	cam.rotation_degrees.x = -42
-
-func _limb(parent, pivot, size, color):
-	var joint = Node3D.new()
-	joint.position = pivot
-	parent.add_child(joint)
-	_brick(joint, Vector3(0, -size.y / 2, 0), size, color, false)
-	return joint
-
-func _person(i):
+func _make_actor(index: int) -> CharacterBody3D:
 	var p = CharacterBody3D.new()
-	p.position = SPAWN[i]
+	p.position = world.spawn_pos + Vector3(-1.2 if index == 0 else 1.2, 0.0, 0)
 	add_child(p)
 	var col = CollisionShape3D.new()
 	var shape = CapsuleShape3D.new()
 	shape.radius = 0.45
 	shape.height = 1.8
 	col.shape = shape
+	col.position.y = 0.9
 	p.add_child(col)
-	var shirt = Color("1565c0") if i == 0 else Color("ef6c00")
-	var skin = Color("f2b880") if i == 0 else Color("c68642")
-	var body = Node3D.new()
-	p.add_child(body)
-	var limbs = []
-	for x in [-0.22, 0.22]:
-		limbs.append(_limb(body, Vector3(x, -0.3, 0), Vector3(0.36, 0.6, 0.4), Color("3e2723")))
-	for x in [-0.57, 0.57]:
-		limbs.append(_limb(body, Vector3(x, 0.35, 0), Vector3(0.22, 0.65, 0.28), shirt))
-		_brick(limbs[-1], Vector3(0, -0.72, 0), Vector3(0.2, 0.16, 0.24), skin, false)
-	_brick(body, Vector3(0, 0.05, 0), Vector3(0.9, 0.7, 0.5), shirt, false)
-	_brick(body, Vector3(0, -0.25, 0), Vector3(0.92, 0.1, 0.52), Color("212121"), false)
-	_brick(body, Vector3(0, 0.65, 0), Vector3(0.55, 0.5, 0.5), skin, false)
-	for x in [-0.12, 0.12]:
-		_brick(body, Vector3(x, 0.7, 0.26), Vector3(0.08, 0.1, 0.02), Color.BLACK, false)
-	_brick(body, Vector3(0, 0.52, 0.26), Vector3(0.22, 0.05, 0.02), Color("5d4037"), false)
-	if i == 0:
-		# Pak Pos: topi dinas dan tas surat
-		_brick(body, Vector3(0, 0.98, 0), Vector3(0.66, 0.2, 0.6), Color("0d47a1"), false)
-		_brick(body, Vector3(0, 0.9, 0.36), Vector3(0.5, 0.06, 0.24), Color("212121"), false)
-		_brick(body, Vector3(0, 0.99, 0.31), Vector3(0.14, 0.1, 0.04), Color("ffca28"), false)
-		_brick(body, Vector3(0.45, -0.2, -0.2), Vector3(0.3, 0.45, 0.6), Color("8d6e63"), false)
-		_brick(body, Vector3(0, 0.1, 0.27), Vector3(0.12, 0.7, 0.04), Color("8d6e63"), false).rotation.z = -0.8
-	else:
-		# Montir: helm proyek dan ransel alat
-		_brick(body, Vector3(0, 0.98, 0), Vector3(0.62, 0.24, 0.58), Color("fdd835"), false)
-		_brick(body, Vector3(0, 0.88, 0), Vector3(0.74, 0.06, 0.7), Color("fdd835"), false)
-		_brick(body, Vector3(0, 0.08, -0.4), Vector3(0.6, 0.6, 0.3), Color("546e7a"), false)
-	p.set_meta("body", body)
-	p.set_meta("limbs", limbs)
-	p.set_meta("last", p.position)
+	p.floor_max_angle = deg_to_rad(52)
+	p.floor_snap_length = 0.35
+	var fig = Lego.minifig(p, "explorer" if index == 0 else "hero")
+	p.set_meta("rig", fig["root"])
+	p.set_meta("legs", fig["legs"])
+	p.set_meta("arms", fig["arms"])
 	p.set_meta("punch", 0.0)
+	p.set_meta("last", p.position)
+	p.set_meta("hp", 3)
+	p.set_meta("invuln", 0.0)
+	p.set_meta("knock", Vector3.ZERO)
+	p.set_meta("safe", p.position)
 	return p
 
-# Animasi dihitung dari perpindahan, jadi pemain di HP lain ikut bergerak
-func _animate(p, delta):
-	var last = p.get_meta("last")
-	var moved = p.position - last
-	p.set_meta("last", p.position)
-	var limbs = p.get_meta("limbs")
-	var walk = clamp(Vector2(moved.x, moved.z).length() / max(delta, 0.001) / 6.0, 0.0, 1.0)
-	var swing = sin(clock * 12.0) * 0.8 * walk
-	var air = abs(moved.y) > 0.03
-	limbs[0].rotation.x = 0.6 if air else swing
-	limbs[1].rotation.x = -0.4 if air else -swing
-	limbs[2].rotation.x = -2.6 if air else -swing
-	limbs[3].rotation.x = -2.6 if air else swing
-	var punch = max(p.get_meta("punch") - delta, 0.0)
-	p.set_meta("punch", punch)
-	if punch > 0:
-		limbs[3].rotation.x = -1.7
-	p.get_meta("body").position.y = abs(sin(clock * 12.0)) * 0.08 * walk
+func _spawn_enemies():
+	for s in world.enemy_spawns:
+		_add_enemy(s["kind"], s["pos"], s["radius"], false)
+	_add_enemy("clown", world.boss_spawn, 8.0, true)
 
-func _dino():
-	var d = Node3D.new()
-	add_child(d)
-	var c = Color("6d8b3c")
-	_brick(d, Vector3(0, 1.2, 0), Vector3(1, 1, 2), c)
-	_brick(d, Vector3(0, 2.0, 1.2), Vector3(0.8, 0.8, 1), c)
-	_brick(d, Vector3(0, 1.75, 1.85), Vector3(0.7, 0.2, 0.6), Color("c5e1a5"), false)
-	for x in [-0.25, 0.0, 0.25]:
-		_brick(d, Vector3(x, 1.92, 1.95), Vector3(0.1, 0.14, 0.1), Color.WHITE, false)
-	_brick(d, Vector3(0, 1.3, -1.6), Vector3(0.4, 0.4, 1.4), c, false)
-	for z in [-0.6, 0.0, 0.6]:
-		_brick(d, Vector3(0, 1.95, z), Vector3(0.2, 0.3, 0.3), Color("ff7043"), false)
-	var legs = []
-	for x in [-0.35, 0.35]:
-		legs.append(_limb(d, Vector3(x, 0.8, 0), Vector3(0.3, 0.8, 0.4), c))
-		_brick(d, Vector3(x, 2.15, 1.72), Vector3(0.15, 0.15, 0.05), Color("ffee58"), false)
-	d.set_meta("legs", legs)
-	d.set_meta("last", Vector3.ZERO)
-	return d
+func _add_enemy(kind: String, pos: Vector3, radius: float, boss: bool):
+	var node = Node3D.new()
+	add_child(node)
+	node.position = pos
+	var style = "mummy" if kind == "mummy" else ("clown" if kind == "clown" else "thug")
+	var colors = {}
+	if kind == "mummy":
+		colors = {"legs": Color("bdbdbd"), "torso": Color("eeeeee"), "arms": Color("eeeeee"), "skin": Color("aed581")}
+	elif kind == "clown":
+		colors = {"legs": Color("6a1b9a"), "torso": Color("7b1fa2"), "arms": Color("7b1fa2"), "skin": Color("f5f5f5")}
+	else:
+		colors = {"legs": Color("263238"), "torso": Color("5c6bc0"), "arms": Color("5c6bc0"), "skin": Color("f2c14e")}
+	var fig = Lego.minifig(node, style, colors)
+	if boss:
+		fig["root"].scale = Vector3(1.5, 1.5, 1.5)
+	var hp = 6 if boss else 2
+	enemies.append({
+		"node": node, "rig": fig["root"], "legs": fig["legs"], "arms": fig["arms"],
+		"home": pos, "radius": radius, "kind": kind, "hp": hp, "max_hp": hp,
+		"alive": true, "boss": boss, "respawn": 0.0, "last": pos, "angle": 0.0, "hit": 0.0
+	})
 
-# ---------- hutan, kuil, benda yang bisa dipukul ----------
-func _forest():
-	var rng = RandomNumberGenerator.new()
-	rng.seed = 7  # sama di kedua HP
-	for side in [-1, 1]:
-		for z in range(-23, 17, 4):
-			if z > -9 and z < 1: continue
-			var base = Vector3(side * rng.randf_range(13.0, 14.0), -1, z)
-			_brick(self, base + Vector3(0, 0.5, 0), Vector3(4, 1, 4), Color("33691e"))
-			var h = rng.randf_range(2.5, 4.5)
-			_brick(self, base + Vector3(0, 1 + h / 2, 0), Vector3(0.7, h, 0.7), Color("5d4037"), false)
-			for k in 3:
-				_brick(self, base + Vector3(0, 1 + h + k * 0.5, 0), Vector3(4 - k, 0.5, 4 - k), Color("388e3c").lightened(k * 0.12))
-	for i in 90:
-		var x = rng.randf_range(-11.0, 11.0)
-		var z = rng.randf_range(0.0, 16.0) if i % 2 == 0 else rng.randf_range(-24.0, -8.0)
-		if i % 5 == 0:
-			var color = [Color("f06292"), Color("fff176"), Color("ffffff")][rng.randi() % 3]
-			_brick(self, Vector3(x, 0.15, z), Vector3(0.08, 0.3, 0.08), Color("2e7d32"), false)
-			_brick(self, Vector3(x, 0.35, z), Vector3(0.24, 0.12, 0.24), color, false)
-		else:
-			_brick(self, Vector3(x, 0.1, z), Vector3(0.12, rng.randf_range(0.2, 0.4), 0.12), Color("7cb342"), false)
-	for z in [0.0, 4.0, 8.0, 12.0, -10.0, -14.0, -18.0]:
-		_brick(self, Vector3(rng.randf_range(-0.5, 0.5), 0.02, z), Vector3(2, 0.04, 2.6), Color("bcaaa4"), false)
+func _setup_camera():
+	cam = Camera3D.new()
+	cam.fov = 60.0
+	cam.far = 400.0
+	add_child(cam)
+	cam.position = world.spawn_pos + Vector3(0, 12.5, 10.5)
+	cam.look_at(world.spawn_pos + Vector3(0, 1.5, 0), Vector3.UP)
+	cam.current = true
 
-func _temple():
-	var stone = Color("9e9d89")
-	for x in [-5.0, 5.0]:
-		_solid(Vector3(x, 2.5, -23), Vector3(2, 5, 2), stone)
-		_brick(self, Vector3(x, 5.3, -23), Vector3(3, 0.6, 3), stone.darkened(0.2))
-		var torch = Vector3(x * 0.6, 0, -21.5)
-		_brick(self, torch + Vector3(0, 0.7, 0), Vector3(0.25, 1.4, 0.25), Color("4e342e"), false)
-		var flame = _brick(self, torch + Vector3(0, 1.6, 0), Vector3(0.4, 0.5, 0.4), Color("ff9800"), false)
-		flame.material_override.emission_enabled = true
-		flame.material_override.emission = Color("ff6d00")
-		var light = OmniLight3D.new()
-		light.light_color = Color("ffab40")
-		light.omni_range = 7.0
-		flame.add_child(light)
-		flames.append(flame)
-	_brick(self, Vector3(0, 6, -23), Vector3(12, 1, 2), stone)
-	_brick(self, Vector3(0, 7, -23), Vector3(6, 1, 2), stone.darkened(0.1))
-	_brick(self, Vector3(0, 2.5, -24), Vector3(8, 5, 0.5), Color("37474f"), false)
-
-func _breakables():
-	var spots = [Vector3(-5, 0, 11), Vector3(5, 0, 12), Vector3(-6, 0, 5), Vector3(4, 0, 3), Vector3(-3, 0, 2),
-		Vector3(-4, 0, -10), Vector3(4, 0, -11), Vector3(-5, 0, -19), Vector3(4, 0, -20), Vector3(9, 0, -15)]
-	for i in spots.size():
-		var body = StaticBody3D.new()
-		body.position = spots[i] + Vector3(0, 0.5, 0)
-		add_child(body)
-		var col = CollisionShape3D.new()
-		var shape = BoxShape3D.new()
-		shape.size = Vector3(1, 1, 1)
-		col.shape = shape
-		body.add_child(col)
-		var color
-		if i % 2 == 0:  # peti
-			color = Color("a1662f")
-			_brick(body, Vector3.ZERO, Vector3(1, 1, 1), color)
-			for y in [-0.3, 0.3]:
-				_brick(body, Vector3(0, y, 0), Vector3(1.04, 0.14, 1.04), Color("5d4037"), false)
-		else:  # pot kuil
-			color = Color("d2691e")
-			_brick(body, Vector3(0, -0.15, 0), Vector3(0.9, 0.7, 0.9), color, false)
-			_brick(body, Vector3(0, 0.3, 0), Vector3(0.5, 0.2, 0.5), color, false)
-			_brick(body, Vector3(0, 0.45, 0), Vector3(0.7, 0.1, 0.7), color.darkened(0.2), false)
-		body.set_meta("color", color)
-		breakables.append(body)
-
-@rpc("any_peer", "call_local", "reliable")
-func _smash(i):
-	var body = breakables[i]
-	if body == null: return
-	breakables[i] = null
-	_play("pecah")
-	var origin = body.position
-	var color = body.get_meta("color")
-	body.queue_free()
-	for k in 10:
-		var bit = _brick(self, origin, Vector3(0.25, 0.25, 0.25), color, false)
-		var away = Vector3(cos(k * 0.63), 0, sin(k * 0.63)) * (1.0 + k % 3 * 0.4)
-		var t = create_tween()
-		t.tween_property(bit, "position", origin + away * 0.6 + Vector3(0, 1.2, 0), 0.2)
-		t.tween_property(bit, "position", origin + away + Vector3(0, -0.4, 0), 0.3)
-		t.tween_property(bit, "scale", Vector3.ZERO, 0.6)
-		t.tween_callback(bit.queue_free)
-	for k in 3:
-		var coin = MeshInstance3D.new()
-		var mesh = CylinderMesh.new()
-		mesh.top_radius = 0.28
-		mesh.bottom_radius = 0.28
-		mesh.height = 0.1
-		coin.mesh = mesh
-		var m = _mat(Color("ffd54f"))
-		m.metallic = 0.6
-		m.emission_enabled = true
-		m.emission = Color("8d6e00")
-		coin.material_override = m
-		coin.position = origin + Vector3(cos(k * 2.1), 0.1, sin(k * 2.1))
-		coin.rotation.x = PI / 2
-		add_child(coin)
-		coins[i * 3 + k] = coin
-
-@rpc("any_peer", "call_local", "reliable")
-func _take_coin(id):
-	if not coins.has(id): return
-	coins[id].queue_free()
-	coins.erase(id)
-	stamps += 1
-	_play("koin")
-
-@rpc("any_peer", "call_local", "reliable")
-func _swing(i):
-	players[i].set_meta("punch", 0.25)
-	_play("pukul")
-
-func _punch():
-	if cooldown > 0: return
-	cooldown = 0.35
-	_swing.rpc(me)
-	for i in breakables.size():
-		if breakables[i] != null and players[me].position.distance_to(breakables[i].position) < 2.0:
-			_smash.rpc(i)
-
-func _jump():
-	if players[me].is_on_floor():
-		players[me].velocity.y = 8.0
-		_play("lompat")
-
-# ---------- musik & suara buatan sendiri ----------
-func _wave(data):
-	var w = AudioStreamWAV.new()
-	w.format = AudioStreamWAV.FORMAT_16_BITS
-	w.mix_rate = 22050
-	w.data = data
-	return w
-
-func _tone(data, start, length, from, to, volume, soft = false):
-	var phase = 0.0
-	var n = int(length * 22050)
-	var first = int(start * 22050)
-	for i in n:
-		var at = (first + i) * 2
-		if at + 1 >= data.size(): break
-		phase += lerp(from, to, float(i) / n) / 22050.0
-		var v = sin(phase * TAU) if soft else (1.0 if fmod(phase, 1.0) < 0.5 else -1.0)
-		var env = min(1.0, i / 200.0) * (1.0 - float(i) / n)
-		data.encode_s16(at, int(clamp(data.decode_s16(at) + v * env * volume * 32767, -32768, 32767)))
-
-func _effect(name, notes):
-	var length = 0.0
-	for n in notes:
-		length = max(length, n[0] + n[1])
-	var data = PackedByteArray()
-	data.resize(int(length * 22050) * 2)
-	for n in notes:
-		_tone(data, n[0], n[1], n[2], n[3], 0.25)
-	var player = AudioStreamPlayer.new()
-	player.stream = _wave(data)
-	player.max_polyphony = 4
-	add_child(player)
-	sfx[name] = player
-
-func _play(name):
-	sfx[name].play()
-
-func _audio():
-	_effect("lompat", [[0.0, 0.18, 300, 700]])
-	_effect("pukul", [[0.0, 0.08, 220, 90]])
-	_effect("pecah", [[0.0, 0.1, 400, 60], [0.04, 0.14, 180, 50]])
-	_effect("koin", [[0.0, 0.07, 988, 988], [0.07, 0.15, 1319, 1319]])
-	_effect("aksi", [[0.0, 0.12, 330, 440], [0.12, 0.2, 440, 660]])
-	_effect("kena", [[0.0, 0.4, 500, 100]])
-	_effect("menang", [[0.0, 0.15, 523, 523], [0.15, 0.15, 659, 659], [0.3, 0.15, 784, 784], [0.45, 0.6, 1047, 1047]])
-	# "Langkah Pak Pos": melodi petualangan 8 bar, diulang terus
-	var beat = 0.25
-	var melody = [62, 0, 65, 69, 67, 65, 64, 0, 62, 64, 65, 67, 69, 0, 69, 0,
-		70, 0, 69, 67, 65, 67, 69, 0, 67, 65, 64, 61, 62, 0, 0, 0,
-		74, 0, 72, 69, 70, 69, 67, 0, 65, 67, 69, 72, 69, 0, 64, 0,
-		65, 0, 67, 69, 70, 74, 73, 0, 74, 0, 69, 65, 62, 0, 0, 0]
-	var bass = [38, 45, 34, 33, 38, 43, 34, 38]
-	var data = PackedByteArray()
-	data.resize(int(melody.size() * beat * 22050) * 2)
-	for i in melody.size():
-		if melody[i] > 0:
-			var f = 440.0 * pow(2.0, (melody[i] - 69) / 12.0)
-			_tone(data, i * beat, beat * 1.6, f, f, 0.2, true)
-		if i % 2 == 0:
-			var note = bass[i / 8] + (7 if i % 4 == 2 else 0)
-			var f = 440.0 * pow(2.0, (note - 69) / 12.0)
-			_tone(data, i * beat, beat * 1.5, f, f, 0.1)
-		_tone(data, i * beat, 0.05, 160 if i % 4 == 0 else 900, 60, 0.07 if i % 4 == 0 else 0.02)
-	var stream = _wave(data)
-	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	stream.loop_end = data.size() / 2
-	music = AudioStreamPlayer.new()
-	music.stream = stream
-	music.volume_db = -6.0
-	music.autoplay = true
-	add_child(music)
-
-# ---------- menu & tombol ----------
 func _button(text, action):
 	var b = Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(460, 80)
-	b.add_theme_font_size_override("font_size", 30)
+	b.custom_minimum_size = Vector2(460, 68)
+	b.add_theme_font_size_override("font_size", 28)
 	b.pressed.connect(action)
 	menu.add_child(b)
 
-func _menu():
+func _label(text: String, pos: Vector2, size_px: Vector2, font_size: int, color := Color.WHITE, align := HORIZONTAL_ALIGNMENT_LEFT) -> Label:
+	var l = Label.new()
+	l.text = text
+	l.position = pos
+	l.size = size_px
+	l.horizontal_alignment = align
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.add_theme_font_size_override("font_size", font_size)
+	l.add_theme_constant_override("outline_size", 8)
+	l.add_theme_color_override("font_outline_color", Color.BLACK)
+	l.add_theme_color_override("font_color", color)
+	ui.add_child(l)
+	return l
+
+func _setup_ui():
 	ui = CanvasLayer.new()
 	add_child(ui)
+	title_lbl = _label("LEGO POSTMAN", Vector2(0, 24), Vector2(1280, 70), 54, Color("ffd54f"), HORIZONTAL_ALIGNMENT_CENTER)
+	sub_lbl = _label("Petualangan Open World ala LEGO Indiana Jones & LEGO Batman", Vector2(0, 92), Vector2(1280, 40), 22, Color("e3f2fd"), HORIZONTAL_ALIGNMENT_CENTER)
 	info = Label.new()
-	info.position = Vector2(30, 20)
-	info.add_theme_font_size_override("font_size", 30)
-	info.add_theme_constant_override("outline_size", 8)
+	info.position = Vector2(20, 12)
+	info.size = Vector2(980, 150)
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	info.add_theme_font_size_override("font_size", 22)
+	info.add_theme_constant_override("outline_size", 7)
 	info.add_theme_color_override("font_outline_color", Color.BLACK)
+	info.visible = false
 	ui.add_child(info)
-	info.text = "LEGO POSTMAN"
+	hint_lbl = _label("", Vector2(0, 128), Vector2(1280, 34), 22, Color("fff59d"), HORIZONTAL_ALIGNMENT_CENTER)
+	toast_lbl = _label("", Vector2(0, 600), Vector2(1280, 40), 26, Color("fff176"), HORIZONTAL_ALIGNMENT_CENTER)
+	boss_lbl = _label("", Vector2(0, 204), Vector2(1280, 34), 24, Color("ff8a80"), HORIZONTAL_ALIGNMENT_CENTER)
+	boss_lbl.visible = false
+	win_lbl = _label("", Vector2(0, 236), Vector2(1280, 170), 34, Color("ffd54f"), HORIZONTAL_ALIGNMENT_CENTER)
+	win_lbl.visible = false
+	guide_lbl = _label("Arahkan ke kuil barat (tuas & jembatan) dan kota timur (menara & bos badut).", Vector2(0, 134), Vector2(1280, 26), 18, Color("b0bec5"), HORIZONTAL_ALIGNMENT_CENTER)
+	keys_lbl = _label("Keyboard: WASD/panah gerak - Spasi lompat - X pukul - Z aksi - C ganti", Vector2(0, 540), Vector2(1280, 30), 18, Color("cfd8dc"), HORIZONTAL_ALIGNMENT_CENTER)
 	menu = VBoxContainer.new()
-	menu.position = Vector2(410, 150)
+	menu.position = Vector2(410, 166)
 	ui.add_child(menu)
 	_button("Main Sendiri", func(): _start(0))
 	_button("Buat Room (HP 1)", _host)
 	ip_box = LineEdit.new()
 	ip_box.placeholder_text = "IP HP 1, contoh 192.168.43.1"
-	ip_box.custom_minimum_size.y = 70
+	ip_box.custom_minimum_size = Vector2(460, 64)
 	menu.add_child(ip_box)
 	_button("Gabung (HP 2)", _join)
 
-func _host():
-	var peer = ENetMultiplayerPeer.new()
-	if peer.create_server(PORT, 1) != OK:
-		info.text = "Gagal membuat room"
-		return
-	multiplayer.multiplayer_peer = peer
-	online = true
-	var ips = Array(IP.get_local_addresses()).filter(func(a): return a.begins_with("192.168.") or a.begins_with("10.") or a.begins_with("172."))
-	info.text = "Menunggu HP 2... IP kamu: " + ", ".join(ips)
-	menu.hide()
+func _cur() -> int:
+	return me if online else active
 
-func _join():
-	var peer = ENetMultiplayerPeer.new()
-	if peer.create_client(ip_box.text.strip_edges(), PORT) != OK:
-		info.text = "IP salah"
-		return
-	multiplayer.multiplayer_peer = peer
-	online = true
-	info.text = "Menghubungkan..."
-
-func _start(index):
+func _start(index: int):
 	me = index
+	active = index
 	playing = true
 	menu.hide()
-	var names = ["LOMPAT", "PUKUL", "AKSI"]
-	if not online: names.append("GANTI")
+	info.visible = true
+	title_lbl.visible = false
+	sub_lbl.visible = false
+	guide_lbl.visible = false
+	keys_lbl.visible = false
+	toast_lbl.position.y = 166
+	for i in 2:
+		var p = players[i]
+		p.position = world.spawn_pos + Vector3(-1.2 if i == 0 else 1.2, 0.0, 0)
+		p.velocity = Vector3.ZERO
+		p.rotation.y = 0.0
+		p.set_meta("hp", 3)
+		p.set_meta("invuln", 0.0)
+		p.set_meta("knock", Vector3.ZERO)
+		p.set_meta("last", p.position)
+		p.set_meta("safe", p.position)
+	var names = ["LOMPAT", "PUKUL", "AKSI", "GANTI"]
 	var spots = [Vector2(190, 190), Vector2(380, 190), Vector2(190, 370), Vector2(380, 370)]
+	var vp = get_viewport().get_visible_rect().size
 	for i in names.size():
+		var n = names[i]
+		if n == "GANTI" and online:
+			continue
 		var l = Label.new()
-		l.text = names[i]
+		l.text = n
 		l.size = Vector2(160, 160)
-		l.position = get_viewport().get_visible_rect().size - spots[i]
+		l.position = Vector2(vp.x - spots[i].x, vp.y - spots[i].y)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		l.add_theme_font_size_override("font_size", 30)
@@ -495,24 +240,65 @@ func _start(index):
 		style.set_corner_radius_all(80)
 		l.add_theme_stylebox_override("normal", style)
 		ui.add_child(l)
-		buttons[names[i]] = l
+		buttons[n] = l
+	if music and not music.playing:
+		music.play()
+	toast("Jelajahi Rimba & Kuil Kuno di barat, Kota Malam di timur. Cari 3 artefak LEGO!")
 
+func _host():
+	var peer = ENetMultiplayerPeer.new()
+	if peer.create_server(PORT, 1) != OK:
+		toast("Gagal membuat room")
+		return
+	multiplayer.multiplayer_peer = peer
+	online = true
+	var ips = Array(IP.get_local_addresses()).filter(func(a): return a.begins_with("192.168.") or a.begins_with("10.") or a.begins_with("172."))
+	toast("Menunggu HP 2... IP: " + ", ".join(ips))
+	toast_t = 3600.0
+	menu.hide()
+
+func _join():
+	var peer = ENetMultiplayerPeer.new()
+	if peer.create_client(ip_box.text.strip_edges(), PORT) != OK:
+		toast("IP salah")
+		return
+	multiplayer.multiplayer_peer = peer
+	online = true
+	toast("Menghubungkan...")
+
+func toast(msg: String):
+	toast_lbl.text = msg
+	toast_t = 3.6
+
+# ---------- masukan & kendali ----------
 func _input(event):
-	if not playing: return
+	if not playing:
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_SPACE: _jump()
-		elif event.keycode == KEY_X: _punch()
-		elif event.keycode == KEY_Z: _action()
+		match event.keycode:
+			KEY_SPACE:
+				_jump()
+			KEY_X, KEY_F:
+				_punch()
+			KEY_Z, KEY_E, KEY_ENTER:
+				_action()
+			KEY_C, KEY_Q, KEY_TAB:
+				_switch()
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			for n in buttons:
 				if buttons[n].get_global_rect().has_point(event.position):
-					if n == "AKSI": _action()
-					elif n == "LOMPAT": _jump()
-					elif n == "PUKUL": _punch()
-					else: me = 1 - me
+					match n:
+						"AKSI":
+							_action()
+						"LOMPAT":
+							_jump()
+						"PUKUL":
+							_punch()
+						"GANTI":
+							_switch()
 					return
-			if event.position.x < get_viewport().get_visible_rect().size.x / 2:
+			if event.position.x < get_viewport().get_visible_rect().size.x / 2.0:
 				stick_id = event.index
 				stick_start = event.position
 		elif event.index == stick_id:
@@ -521,119 +307,720 @@ func _input(event):
 	elif event is InputEventScreenDrag and event.index == stick_id:
 		stick = ((event.position - stick_start) / 100.0).limit_length(1.0)
 
-# ---------- aturan main ----------
+func _move_input() -> Vector2:
+	var m = stick + Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
+	if m.length() < 0.05:
+		var v = Vector2.ZERO
+		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+			v.x -= 1.0
+		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+			v.x += 1.0
+		if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
+			v.y -= 1.0
+		if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+			v.y += 1.0
+		m = v
+	return m.limit_length(1.0)
+
+func _decay_knock(p, delta: float) -> Vector3:
+	var knock: Vector3 = p.get_meta("knock", Vector3.ZERO)
+	knock = Vector3(knock.x * pow(0.05, delta), 0.0, knock.z * pow(0.05, delta))
+	if knock.length() < 0.1:
+		knock = Vector3.ZERO
+	p.set_meta("knock", knock)
+	return knock
+
+func _control_actor(i: int, delta: float):
+	var p = players[i]
+	var move = _move_input()
+	var speed = 7.2 if i == 0 else 7.8
+	var knock = _decay_knock(p, delta)
+	p.velocity.x = move.x * speed + knock.x
+	p.velocity.z = move.y * speed + knock.z
+	p.velocity.y = max(p.velocity.y - 28.0 * delta, -30.0)
+	if move.length() > 0.1:
+		p.rotation.y = atan2(move.x, move.y)
+
+func _follow_ai(i: int, delta: float):
+	var p = players[i]
+	var leader = players[active]
+	var target = leader.position - leader.basis.z * 2.2 + Vector3(1.4, 0.0, 0.6)
+	var dir = target - p.position
+	dir.y = 0.0
+	var dist = dir.length()
+	if dist > 28.0:
+		p.position = target + Vector3(0, 0.3, 0)
+		p.velocity = Vector3.ZERO
+		return
+	var knock = _decay_knock(p, delta)
+	if dist > 1.4:
+		var sp = min(7.4, dist * 3.5)
+		var d = dir.normalized()
+		p.velocity.x = d.x * sp + knock.x
+		p.velocity.z = d.z * sp + knock.z
+		p.rotation.y = atan2(d.x, d.z)
+	else:
+		p.velocity.x = knock.x
+		p.velocity.z = knock.z
+		p.velocity.y = max(p.velocity.y - 28.0 * delta, -30.0)
+
+func _move_actor(i: int, delta: float):
+	var p = players[i]
+	p.move_and_slide()
+	var inv = max(p.get_meta("invuln", 0.0) - delta, 0.0)
+	p.set_meta("invuln", inv)
+	if p.is_on_floor() and p.position.y > -0.4:
+		p.set_meta("safe", p.position)
+	if p.position.y < -3.0:
+		_respawn_actor(i)
+	# musuh di sini hanya kontak; damage diatur di _sim_enemies
+
+func _respawn_actor(i: int):
+	var p = players[i]
+	var safe: Vector3 = p.get_meta("safe", world.spawn_pos)
+	if safe.y < -0.5:
+		safe = world.spawn_pos
+	p.position = safe + Vector3(0, 0.8, 0)
+	p.velocity = Vector3.ZERO
+	p.set_meta("invuln", 1.2)
+
+func _jump():
+	if not playing:
+		return
+	var p = players[_cur()]
+	if p.is_on_floor():
+		p.velocity.y = 8.4
+		_play("lompat")
+
+func _switch():
+	if online or not playing:
+		return
+	active = 1 - active
+	_play("ganti")
+	var p = players[active]
+	_spawn_burst(p.position + Vector3(0, 1.0, 0), Color("90caf9"), 6)
+	toast("Beralih ke %s" % ("Rojali (cambuk)" if active == 0 else "Kelelawar (batarang)"))
+
+func _punch():
+	if not playing or cooldown > 0.0:
+		return
+	cooldown = 0.32
+	var i = _cur()
+	_swing.rpc(i)
+	_hit_at(players[i].position + Vector3(0, 0.6, 0), 1.75)
+
 func _action():
-	var p = players[me].position
-	if me == 0:
-		_throw_bait.rpc(p + players[0].basis.z * 6)
-	elif abs(p.x) < 4 and p.z < 2 and p.z > -10:
-		_build.rpc()
+	if not playing or act_cd > 0.0:
+		return
+	var i = _cur()
+	var p = players[i].position
+	if not lever_pulled and Vector2(p.x - world.lever_pos.x, p.z - world.lever_pos.z).length() < 2.8:
+		act_cd = 0.5
+		_pull_lever.rpc()
+		return
+	for b in world.builds:
+		if not b["done"] and Vector2(p.x - b["pos"].x, p.z - b["pos"].z).length() < 3.2:
+			act_cd = 0.5
+			_try_build(b["id"])
+			return
+	act_cd = 0.65
+	_play("cambuk" if i == 0 else "batarang")
+	_special_fx.rpc(i)
+	var fwd = players[i].basis.z
+	fwd.y = 0.0
+	if fwd.length() < 0.01:
+		fwd = Vector3(0, 0, 1)
+	fwd = fwd.normalized()
+	if i == 0:
+		_hit_at(p + fwd * 2.4 + Vector3(0, 0.6, 0), 2.6)
+	else:
+		_hit_at(p + fwd * 5.5 + Vector3(0, 0.6, 0), 2.0)
 
-@rpc("any_peer", "call_local", "reliable")
-func _throw_bait(pos):
-	if bait: bait.queue_free()
-	bait = _brick(self, Vector3(pos.x, 0.3, pos.z), Vector3(1, 0.5, 1), Color("ec407a"))
-	bait_time = 5.0
-	_play("aksi")
+func _hit_at(center: Vector3, radius: float):
+	for bi in world.breakables.size():
+		var b = world.breakables[bi]
+		if b["broken"]:
+			continue
+		var bp: Vector3 = b["pos"]
+		if Vector2(bp.x - center.x, bp.z - center.z).length() <= radius + 0.7 and abs(bp.y - center.y) < 3.0:
+			_smash.rpc(bi)
+	for ei in enemies.size():
+		var e = enemies[ei]
+		if not e["alive"]:
+			continue
+		var ep: Vector3 = e["node"].position
+		var rr = radius + (1.0 if e["boss"] else 0.55)
+		if Vector2(ep.x - center.x, ep.z - center.z).length() <= rr and abs(ep.y - center.y) < 3.5:
+			_hit_enemy.rpc(ei, 1)
 
-@rpc("any_peer", "call_local", "reliable")
-func _build():
-	if bridge_built: return
-	bridge_built = true
-	_solid(Vector3(0, -0.5, -4), Vector3(4, 1, 6), Color("a1887f"))
-	_play("aksi")
-
-@rpc("any_peer", "call_local", "reliable")
-func _collect(i):
-	if packages[i].visible:
-		packages[i].hide()
-		got += 1
-		_play("koin")
-
-@rpc("authority", "call_local", "reliable")
-func _respawn(i):
-	players[i].position = SPAWN[i]
-	_play("kena")
-
+# ---------- RPC / aksi dunia ----------
 @rpc("any_peer", "unreliable_ordered")
 func _sync_player(i, pos, angle):
+	if i < 0 or i >= players.size():
+		return
 	players[i].position = pos
 	players[i].rotation.y = angle
 
-@rpc("authority", "unreliable_ordered")
-func _sync_dino(pos, angle):
-	raptor.position = pos
-	raptor.rotation.y = angle
+@rpc("any_peer", "call_local", "reliable")
+func _swing(i):
+	if i < 0 or i >= players.size():
+		return
+	players[i].set_meta("punch", 0.25)
+	_play("pukul")
 
-func _physics_process(delta):
-	clock += delta
-	for f in flames:
-		f.scale = Vector3.ONE * (1.0 + sin(clock * 13.0 + f.position.x) * 0.18)
-	if not playing: return
-	cooldown -= delta
-	var p = players[me]
-	var move = stick + Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
-	var speed = 7.0 if me == 0 else 5.5
-	p.velocity = Vector3(move.x * speed, p.velocity.y - 25 * delta, move.y * speed)
-	p.move_and_slide()
-	if move.length() > 0.1:
-		p.rotation.y = atan2(move.x, move.y)
-	if p.position.y < -3:
-		p.position = SPAWN[me]
-		p.velocity = Vector3.ZERO
-	if online:
-		_sync_player.rpc(me, p.position, p.rotation.y)
-	if bait:
-		bait_time -= delta
-		if bait_time <= 0:
-			bait.queue_free()
-			bait = null
-	if not online or multiplayer.is_server():
-		_move_dino(delta)
-	for i in packages.size():
-		if packages[i].visible and p.position.distance_to(packages[i].position) < 1.5:
-			_collect.rpc(i)
-	for id in coins.keys():
-		var c = coins[id]
-		c.rotation.y += delta * 4.0
-		if Vector2(p.position.x - c.position.x, p.position.z - c.position.z).length() < 1.0:
-			_take_coin.rpc(id)
-	for q in players:
-		_animate(q, delta)
-	var legs = raptor.get_meta("legs")
-	var step = sin(clock * 10.0) * 0.6 if raptor.position.distance_to(raptor.get_meta("last")) > 0.01 else 0.0
-	raptor.set_meta("last", raptor.position)
-	legs[0].rotation.x = step
-	legs[1].rotation.x = -step
-	cam.position = cam.position.lerp(p.position + Vector3(0, 9, 9.5), 5 * delta)
-	if got == 3 and p.position.distance_to(Vector3(0, 1, 16)) < 2:
-		info.text = "MENANG! Semua paket terkirim!\nPerangko: %d/30" % stamps
-		if not won:
-			won = true
-			music.stop()
-			_play("menang")
+@rpc("any_peer", "call_local", "reliable")
+func _special_fx(i):
+	if i < 0 or i >= players.size():
+		return
+	var p = players[i]
+	var fwd = p.basis.z
+	fwd.y = 0.0
+	if fwd.length() < 0.01:
+		fwd = Vector3(0, 0, 1)
+	fwd = fwd.normalized()
+	var start = p.position + Vector3(0, 1.1, 0) + fwd * 0.9
+	if i == 0:
+		var lash = Lego.brick(self, start + fwd * 1.1, Vector3(0.16, 0.16, 3.0), Color("ffd54f"), false, true)
+		lash.rotation.y = p.rotation.y
+		var t = create_tween()
+		t.tween_property(lash, "scale", Vector3(1.0, 1.0, 0.05), 0.22)
+		t.tween_callback(lash.queue_free)
 	else:
-		var role = "Pak Pos (AKSI: lempar umpan)" if me == 0 else "Montir (AKSI: rakit jembatan di tepi sungai)"
-		info.text = "%s\nPaket %d/3   Perangko %d/30%s" % [role, got, stamps, " - bawa ke kotak pos merah!" if got == 3 else ""]
+		var bat = Lego.brick(self, start, Vector3(0.7, 0.12, 0.7), Color("212121"), false)
+		var target = start + fwd * 7.0
+		var t = create_tween()
+		t.set_parallel(true)
+		t.tween_property(bat, "position", target, 0.32)
+		t.tween_property(bat, "rotation:y", 12.6, 0.32)
+		t.chain().tween_callback(bat.queue_free)
 
-func _move_dino(delta):
-	var target = Vector3(0, 0, -18)
-	if bait and bait.position.z < -7:
-		target = bait.position
-	else:
-		var best = 10.0
-		for q in players:
-			var d = raptor.position.distance_to(q.position)
-			if q.position.z < -7 and d < best:
+@rpc("any_peer", "call_local", "reliable")
+func _smash(i):
+	if i < 0 or i >= world.breakables.size():
+		return
+	var b = world.breakables[i]
+	if b["broken"]:
+		return
+	b["broken"] = true
+	var node = b["node"]
+	var origin: Vector3 = b["pos"]
+	var color: Color = b["color"]
+	var kind: String = b["kind"]
+	node.queue_free()
+	_play("pecah")
+	_spawn_burst(origin + Vector3(0, 0.8, 0), color, 14 if kind == "car" else 9)
+	var n: int = b["studs"]
+	for k in n:
+		_spawn_dynamic_stud(origin + Vector3(sin(k * 2.1 + i) * 1.2, 0.9, cos(k * 2.1 + i) * 1.2), "silver", 10000 + i * 100 + k)
+	var g: int = b["gold"]
+	for k in g:
+		_spawn_dynamic_stud(origin + Vector3(sin(k * 1.3 + 0.5) * 0.8, 1.2, cos(k * 1.3) * 0.8), "gold", 10000 + i * 100 + 50 + k)
+	var aid: int = b["artifact"]
+	if aid >= 0 and aid < world.artifacts.size():
+		var a = world.artifacts[aid]
+		a["hidden"] = false
+		a["node"].visible = true
+		if a.has("beam") and is_instance_valid(a["beam"]):
+			a["beam"].visible = true
+		toast("Peti emas pecah! Ambil Topeng Kuno di dalamnya!")
+
+@rpc("any_peer", "call_local", "reliable")
+func _take_stud(id):
+	if not studs.has(id):
+		return
+	var s = studs[id]
+	if s["taken"]:
+		return
+	s["taken"] = true
+	if is_instance_valid(s["node"]):
+		s["node"].queue_free()
+	stud_total += s["value"]
+	_play("koin")
+
+@rpc("any_peer", "call_local", "reliable")
+func _hit_enemy(i, dmg):
+	if i < 0 or i >= enemies.size():
+		return
+	var e = enemies[i]
+	if not e["alive"]:
+		return
+	e["hp"] -= dmg
+	e["hit"] = 0.25
+	var origin: Vector3 = e["node"].position
+	var col = Color("eeeeee")
+	if e["kind"] == "clown":
+		col = Color("7b1fa2")
+	elif e["kind"] == "thug":
+		col = Color("5c6bc0")
+	_play("pukul")
+	if e["hp"] <= 0:
+		e["alive"] = false
+		e["node"].visible = false
+		if not e["boss"]:
+			e["respawn"] = 20.0
+		_spawn_burst(origin + Vector3(0, 1.0, 0), col, 14 if e["boss"] else 8)
+		var drops = 6 if e["boss"] else 3
+		for k in drops:
+			var kind = "silver"
+			if e["boss"] and k == 0:
+				kind = "blue"
+			elif k % 2 == 0:
+				kind = "gold"
+			var rad = 1.6 if e["boss"] else 0.9
+			_spawn_dynamic_stud(origin + Vector3(sin(k * 2.1 + i) * rad, 1.0, cos(k * 2.1 + i) * rad), kind, 30000 + i * 100 + k)
+		if e["boss"]:
+			toast("Si Badut kalah! Ambil Berlian di puncak menara!")
+
+@rpc("any_peer", "call_local", "reliable")
+func _hurt(i):
+	if i < 0 or i >= players.size() or won:
+		return
+	var p = players[i]
+	if p.get_meta("invuln", 0.0) > 0.0:
+		return
+	var hp = p.get_meta("hp", 3) - 1
+	p.set_meta("invuln", 1.2)
+	var away = Vector3(0, 0, 1)
+	var best = 999.0
+	for e in enemies:
+		if e["alive"]:
+			var d = e["node"].position.distance_to(p.position)
+			if d < best:
 				best = d
-				target = q.position
-	target.y = 0
-	var dir = target - raptor.position
-	if dir.length() > 0.5:
-		raptor.position += dir.normalized() * 4.0 * delta
-		raptor.rotation.y = atan2(dir.x, dir.z)
-	for i in 2:
-		if raptor.position.distance_to(players[i].position) < 1.8:
-			_respawn.rpc(i)
+				away = p.position - e["node"].position
+				away.y = 0.0
+	if away.length() > 0.01:
+		away = away.normalized()
+	else:
+		away = Vector3(0, 0, 1)
+	p.set_meta("knock", away * 10.0)
+	p.velocity.y = 6.0
+	_play("kena")
+	if hp <= 0:
+		p.set_meta("hp", 3)
+		var sp = world.spawn_pos + Vector3(-1.2 if i == 0 else 1.2, 0.4, 0)
+		p.position = sp
+		p.velocity = Vector3.ZERO
+		p.set_meta("invuln", 2.5)
+		p.set_meta("safe", sp)
+		p.set_meta("knock", Vector3.ZERO)
+		toast("%s kalah! Bangkit lagi di Alun-Alun." % ("Rojali" if i == 0 else "Kelelawar"))
+		_spawn_burst(sp + Vector3(0, 1, 0), Color("ff8a80"), 6)
+	else:
+		p.set_meta("hp", hp)
+
+@rpc("any_peer", "call_local", "reliable")
+func _pull_lever():
+	if lever_pulled:
+		return
+	lever_pulled = true
+	_play("batu")
+	if world.lever_handle:
+		var tw = create_tween()
+		tw.tween_property(world.lever_handle, "rotation:z", 1.3, 0.35)
+	if world.gate:
+		var col = world.gate.get_child(0)
+		if col is CollisionShape3D:
+			col.set_deferred("disabled", true)
+		var t = create_tween()
+		t.tween_property(world.gate, "position:y", world.gate.position.y + 4.0, 1.2).set_trans(Tween.TRANS_SINE)
+	toast("Gerbang kuil terbuka! Masuk dan ambil Idola Emas.")
+
+@rpc("authority", "unreliable_ordered")
+func _sync_enemy(i, pos, angle, alive):
+	if i < 0 or i >= enemies.size():
+		return
+	var e = enemies[i]
+	if alive and not e["alive"] and not e["boss"]:
+		e["hp"] = e["max_hp"]
+	e["alive"] = alive
+	e["node"].visible = alive
+	e["node"].position = pos
+	e["angle"] = angle
+	e["node"].rotation.y = angle
+
+@rpc("any_peer", "call_local", "reliable")
+func _take_artifact(id):
+	if id < 0 or id >= world.artifacts.size():
+		return
+	var a = world.artifacts[id]
+	if a["taken"]:
+		return
+	a["taken"] = true
+	a["node"].visible = false
+	if a.has("beam") and is_instance_valid(a["beam"]):
+		a["beam"].visible = false
+	artifacts_got += 1
+	_play("artifact")
+	_spawn_burst(a["pos"], Color("ffd54f"), 10)
+	toast("%s didapat! (%d/3)" % [a["name"], artifacts_got])
+	if artifacts_got >= 3:
+		toast("Semua artefak terkumpul! Bangun Monumen LEGO di Alun-Alun.")
+
+func _try_build(id: int):
+	if id < 0 or id >= world.builds.size():
+		return
+	var b = world.builds[id]
+	if b["done"]:
+		return
+	if b["kind"] == "monument" and artifacts_got < 3:
+		_play("kena")
+		toast("Butuh 3 artefak dulu! Baru %d/3." % artifacts_got)
+		return
+	_do_build.rpc(id)
+
+@rpc("any_peer", "call_local", "reliable")
+func _do_build(id):
+	if id < 0 or id >= world.builds.size():
+		return
+	var b = world.builds[id]
+	if b["done"]:
+		return
+	b["done"] = true
+	if is_instance_valid(b["node"]):
+		b["node"].visible = false
+	if b.has("beam") and is_instance_valid(b["beam"]):
+		b["beam"].visible = false
+	_play("bangun")
+	match b["kind"]:
+		"bridge":
+			_build_bridge()
+		"ramp":
+			_build_ramp()
+		"monument":
+			_build_monument()
+	for k in 5:
+		_spawn_dynamic_stud(b["pos"] + Vector3(sin(k * 1.3) * 1.6, 1.0, cos(k * 1.3) * 1.6), "gold" if k < 2 else "silver", 12000 + id * 100 + k)
+
+# ---------- fisika & gameplay ----------
+func _physics_process(delta: float):
+	clock += delta
+	_animate_world(delta)
+	_update_atmosphere()
+	if toast_t > 0.0:
+		toast_t -= delta
+		if toast_t <= 0.0:
+			toast_lbl.text = ""
+	if not playing:
+		return
+	cooldown -= delta
+	act_cd -= delta
 	if online:
-		_sync_dino.rpc(raptor.position, raptor.rotation.y)
+		_control_actor(me, delta)
+		_move_actor(me, delta)
+		_sync_player.rpc(me, players[me].position, players[me].rotation.y)
+	else:
+		for i in 2:
+			if i == active:
+				_control_actor(i, delta)
+			else:
+				_follow_ai(i, delta)
+			_move_actor(i, delta)
+	_sim_enemies(delta)
+	_studs_update(delta)
+	_artifacts_check()
+	_camera_update(delta)
+	_animate_actors(delta)
+	_update_hud()
+
+func _animate_world(delta: float):
+	for b in world.beams:
+		if is_instance_valid(b) and b.name == "flame":
+			b.scale = Vector3.ONE * (1.0 + sin(clock * 13.0 + b.global_position.x) * 0.18)
+	for i in world.waves.size():
+		var w = world.waves[i]
+		if is_instance_valid(w):
+			var base: Vector3 = w.get_meta("base", w.position)
+			w.position.y = base.y + sin(clock * 1.8 + i * 0.9) * 0.07
+			w.position.x = base.x + sin(clock * 0.55 + i * 1.3) * 0.35
+	for sp in world.spinners:
+		if is_instance_valid(sp):
+			sp.rotation.y += delta * float(sp.get_meta("speed", 1.0))
+	for a in world.artifacts:
+		if a["taken"] or a["hidden"]:
+			continue
+		var n = a["node"]
+		n.rotation.y += delta * 1.8
+		n.position.y = a["pos"].y + sin(clock * 2.2 + a["id"]) * 0.15
+
+func _animate_actors(delta: float):
+	for i in 2:
+		var p = players[i]
+		var last = p.get_meta("last", p.position)
+		var moved: Vector3 = p.position - last
+		p.set_meta("last", p.position)
+		var w = clamp(Vector2(moved.x, moved.z).length() / max(delta, 0.001) / 6.0, 0.0, 1.0)
+		var local_owner = (not online) or i == me
+		var air = (not p.is_on_floor()) if local_owner else (abs(moved.y) > 0.12)
+		var punch = max(p.get_meta("punch", 0.0) - delta, 0.0)
+		p.set_meta("punch", punch)
+		Lego.animate(p.get_meta("rig"), p.get_meta("legs"), p.get_meta("arms"), clock, w, air, punch)
+
+func _sim_enemies(delta: float):
+	var server = not online or multiplayer.is_server()
+	for i in enemies.size():
+		var e = enemies[i]
+		var node: Node3D = e["node"]
+		if server:
+			if not e["alive"]:
+				if not e["boss"]:
+					e["respawn"] -= delta
+					if e["respawn"] <= 0.0:
+						e["alive"] = true
+						e["hp"] = e["max_hp"]
+						node.visible = true
+						node.position = e["home"]
+						e["last"] = e["home"]
+						if online:
+							_sync_enemy.rpc(i, node.position, e["angle"], true)
+				elif online:
+					_sync_enemy.rpc(i, node.position, e["angle"], false)
+				continue
+			var pos: Vector3 = node.position
+			var home: Vector3 = e["home"]
+			var target = home
+			var best = 12.0 if e["boss"] else 9.0
+			var nearest = -1
+			for pi in 2:
+				var pp = players[pi].position
+				var d = Vector2(pp.x - pos.x, pp.z - pos.z).length()
+				if d < best and abs(pp.y - pos.y) < 4.0:
+					best = d
+					nearest = pi
+			if nearest >= 0:
+				target = players[nearest].position
+			else:
+				target = home + Vector3(cos(clock * 0.5 + i * 1.7) * e["radius"] * 0.55, 0, sin(clock * 0.4 + i * 1.3) * e["radius"] * 0.55)
+			target.y = 0.0
+			var dir = target - pos
+			dir.y = 0.0
+			var speed = 3.4 if e["boss"] else (2.6 if e["kind"] == "thug" else 2.1)
+			if dir.length() > 0.5:
+				pos += dir.normalized() * speed * delta
+				var off = pos - home
+				off.y = 0.0
+				if off.length() > e["radius"]:
+					pos = home + off.normalized() * e["radius"]
+				e["angle"] = atan2(dir.x, dir.z)
+				node.rotation.y = e["angle"]
+			pos.y = 0.0
+			node.position = pos
+			for pi in 2:
+				var pp = players[pi].position
+				var reach = 1.9 if e["boss"] else 1.35
+				if Vector2(pp.x - pos.x, pp.z - pos.z).length() < reach and abs(pp.y - pos.y) < 2.5:
+					_hurt.rpc(pi)
+			if online:
+				_sync_enemy.rpc(i, node.position, e["angle"], true)
+		if e["alive"]:
+			var lastp: Vector3 = e["last"]
+			var mv: Vector3 = node.position - lastp
+			var w = clamp(Vector2(mv.x, mv.z).length() / max(delta, 0.001) / 3.0, 0.0, 1.0)
+			e["last"] = node.position
+			var hit = max(e["hit"] - delta, 0.0)
+			e["hit"] = hit
+			Lego.animate(e["rig"], e["legs"], e["arms"], clock + i, w, false, 0.25 if hit > 0.0 else 0.0)
+
+func _studs_update(delta: float):
+	var p = players[_cur()].position + Vector3(0, 0.8, 0)
+	for id in studs.keys():
+		var s = studs[id]
+		if s["taken"]:
+			continue
+		var node: Node3D = s["node"]
+		if not is_instance_valid(node):
+			continue
+		node.rotation.y += delta * 3.5
+		var home: Vector3 = s["home"]
+		if not s.get("pulled", false) and node.position.distance_to(p) < 4.2:
+			s["pulled"] = true
+		if s.get("pulled", false):
+			node.position = node.position.lerp(p, clamp(delta * 7.0, 0.0, 1.0))
+		else:
+			node.position.y = home.y + sin(clock * 3.0 + id * 0.7) * 0.1
+		if node.position.distance_to(p) < 1.15:
+			_take_stud.rpc(id)
+
+func _artifacts_check():
+	var p = players[_cur()].position
+	for a in world.artifacts:
+		if a["taken"] or a["hidden"]:
+			continue
+		var ap: Vector3 = a["pos"]
+		if Vector2(ap.x - p.x, ap.z - p.z).length() < 2.7 and abs(ap.y - p.y) < 3.2:
+			_take_artifact.rpc(a["id"])
+
+func _camera_update(delta: float):
+	var p = players[_cur()]
+	var target = p.position + Vector3(0, 1.5, 0)
+	var look = Vector3.ZERO
+	if p.velocity.length() > 1.0:
+		look = Vector3(p.velocity.x, 0.0, p.velocity.z) * 0.2
+	var desired = _camera_clear(target, target + Vector3(0, 12.5, 10.5) + look)
+	cam.position = cam.position.lerp(desired, clamp(delta * 7.0, 0.0, 1.0))
+	cam.look_at(target + look * 0.5, Vector3.UP)
+
+func _camera_clear(target: Vector3, desired: Vector3) -> Vector3:
+	var space = get_world_3d().direct_space_state
+	var dir = desired - target
+	var query = PhysicsRayQueryParameters3D.create(target, desired)
+	query.exclude = [players[0].get_rid(), players[1].get_rid()]
+	var hit = space.intersect_ray(query)
+	if hit.is_empty():
+		return desired
+	var pulled: Vector3 = hit["position"] - dir.normalized() * 0.5
+	if pulled.distance_to(target) > 6.0:
+		return pulled
+	# Kamera terhalang bangunan: coba angkat tegak lurus di atas pemain dulu
+	var high = target + Vector3(0.0, 15.5, -4.0)
+	var q2 = PhysicsRayQueryParameters3D.create(target, high)
+	q2.exclude = query.exclude
+	var hit2 = space.intersect_ray(q2)
+	if hit2.is_empty():
+		return high
+	var pulled2: Vector3 = hit2["position"] - (high - target).normalized() * 0.45
+	if pulled2.distance_to(target) > pulled.distance_to(target):
+		return pulled2
+	return pulled
+
+## Suasana berubah mulus: rimba siang yang segar -> alun-alun -> kota malam ala Batman.
+func _update_atmosphere():
+	var x = players[_cur()].position.x
+	var city = smoothstep(8.0, 24.0, x)
+	var wild = smoothstep(-9.0, -28.0, x) * (1.0 - city)
+	world.sky_mat.sky_top_color = Color("2f6fce").lerp(Color("070b24"), city).lerp(Color("156a86"), wild * 0.65)
+	world.sky_mat.sky_horizon_color = Color("cfe8ff").lerp(Color("5a3a78"), city).lerp(Color("b8ead0"), wild * 0.5)
+	world.sky_mat.ground_horizon_color = Color("cfe8ff").lerp(Color("3a2a5e"), city).lerp(Color("a8dcc0"), wild * 0.5)
+	world.sky_mat.ground_bottom_color = Color("6d8fb5").lerp(Color("070b24"), city).lerp(Color("2f6b62"), wild * 0.5)
+	world.sun.light_color = Color("fff3d6").lerp(Color("b7c6ff"), city)
+	world.sun.light_energy = lerp(1.15, 0.5, city)
+	world.env_res.ambient_light_color = Color("c6dcf5").lerp(Color("6878c4"), city).lerp(Color("9fdcb8"), wild * 0.35)
+	world.env_res.ambient_light_energy = lerp(0.45, 0.5, city)
+	world.env_res.fog_light_color = Color("b9d8f2").lerp(Color("141b40"), city).lerp(Color("8fc9b0"), wild * 0.35)
+	world.env_res.fog_density = lerp(0.0012, 0.0034, city) + wild * 0.0009
+
+func _update_hud():
+	var p = players[_cur()]
+	var hp = p.get_meta("hp", 3)
+	var pos: Vector3 = p.position
+	var goal = ""
+	if won:
+		goal = "Petualangan selesai! Jelajahi dunia bebas sesuka hati."
+	elif artifacts_got < 3:
+		goal = "Cari 3 artefak LEGO (%d/3): kuil barat, menara timur & dermaga." % artifacts_got
+	else:
+		goal = "Bangun Monumen LEGO di Alun-Alun (AKSI)."
+	info.text = "LEGO POSTMAN\nSTUD: %06d    ARTEFAK: %d/3    NYAWA: %d/3\nZona: %s\nTujuan: %s" % [stud_total, artifacts_got, hp, world.zone_name(pos), goal]
+	var hint = ""
+	if not lever_pulled and Vector2(pos.x - world.lever_pos.x, pos.z - world.lever_pos.z).length() < 2.8:
+		hint = "AKSI: tarik tuas pembuka gerbang kuil"
+	for b in world.builds:
+		if not b["done"] and Vector2(pos.x - b["pos"].x, pos.z - b["pos"].z).length() < 3.2:
+			if b["kind"] == "monument":
+				hint = "AKSI: bangun Monumen LEGO!" if artifacts_got >= 3 else "AKSI: bangun Monumen LEGO (butuh 3/3 artefak)"
+			elif b["kind"] == "bridge":
+				hint = "AKSI: bangun jembatan LEGO melintasi sungai"
+			elif b["kind"] == "ramp":
+				hint = "AKSI: bangun tangga LEGO ke menara"
+	hint_lbl.text = hint
+	var boss_text = ""
+	for e in enemies:
+		if e["boss"] and e["alive"] and e["node"].position.distance_to(pos) < 16.0:
+			boss_text = "SI BADUT  HP: %d/%d" % [e["hp"], e["max_hp"]]
+			break
+	boss_lbl.text = boss_text
+	boss_lbl.visible = boss_text != ""
+
+# ---------- efek & bangunan LEGO ----------
+func _spawn_burst(origin: Vector3, color: Color, count: int):
+	for k in count:
+		var bit = Lego.brick(self, origin, Vector3(0.28, 0.28, 0.28), color.lightened((k % 3) * 0.12), false)
+		bit.rotation = Vector3(k * 0.7, k * 1.1, k * 0.5)
+		var ang = k * 0.9
+		var away = Vector3(cos(ang), 0.0, sin(ang)) * (1.0 + (k % 3) * 0.45)
+		var t = create_tween()
+		t.tween_property(bit, "position", origin + away * 0.6 + Vector3(0, 1.5, 0), 0.18)
+		t.tween_property(bit, "position", origin + away * 1.6 + Vector3(0, 0.1, 0), 0.3)
+		t.tween_property(bit, "scale", Vector3.ZERO, 0.3)
+		t.tween_callback(bit.queue_free)
+
+func _spawn_dynamic_stud(pos: Vector3, kind: String, id: int):
+	if studs.has(id):
+		return
+	var color = Color("f5f5f5")
+	var val = 10
+	if kind == "gold":
+		color = Color("ffc107")
+		val = 100
+	elif kind == "blue":
+		color = Color("29b6f6")
+		val = 1000
+	var node = Lego.stud_object(color, true)
+	node.position = pos
+	add_child(node)
+	studs[id] = {"node": node, "value": val, "taken": false, "home": pos}
+
+func _build_bridge():
+	var planks = StaticBody3D.new()
+	planks.position = Vector3(-18, -0.15, 0)
+	add_child(planks)
+	var col = CollisionShape3D.new()
+	var sh = BoxShape3D.new()
+	sh.size = Vector3(4.6, 0.3, 7.2)
+	col.shape = sh
+	planks.add_child(col)
+	Lego.brick(planks, Vector3(0, 0, 0), Vector3(4.6, 0.3, 7.2), Color("8d6e63"), true)
+	for i in 6:
+		Lego.brick(planks, Vector3(0, 0.18, -3.0 + i * 1.2), Vector3(4.8, 0.08, 0.14), Color("5d4037"), false)
+	for sx in [-2.35, 2.35]:
+		for pz in [-3.3, 0.0, 3.3]:
+			Lego.brick(planks, Vector3(sx, 0.55, pz), Vector3(0.22, 1.1, 0.22), Color("5d4037"), false)
+		Lego.brick(planks, Vector3(sx, 1.1, 0), Vector3(0.18, 0.18, 6.8), Color("6d4c41"), false)
+	toast("Jembatan LEGO selesai! Seberangi sungai menuju kuil.")
+
+func _build_ramp():
+	var angle = atan2(5.0, 11.0)
+	var ramp = StaticBody3D.new()
+	ramp.position = Vector3(54, 2.32, -27.5)
+	ramp.rotation.x = angle
+	add_child(ramp)
+	var col = CollisionShape3D.new()
+	var sh = BoxShape3D.new()
+	sh.size = Vector3(4.0, 0.36, 12.0)
+	col.shape = sh
+	ramp.add_child(col)
+	Lego.brick(ramp, Vector3(0, 0, 0), Vector3(4.0, 0.36, 12.0), Color("546e7a"), true)
+	for i in 8:
+		Lego.brick(ramp, Vector3(0, 0.2, -5.2 + i * 1.45), Vector3(4.2, 0.12, 0.5), Color("78909c"), false)
+	for px in [51.3, 56.7]:
+		for pz in [-37.1, -33.9]:
+			Lego.solid(self, Vector3(px, 2.25, pz), Vector3(0.45, 4.5, 0.45), Color("546e7a"))
+	var platform = Lego.solid(self, Vector3(54, 4.75, -35.5), Vector3(6.0, 0.5, 5.0), Color("37474f"), true)
+	for sx in [-3.05, 3.05]:
+		Lego.solid(self, Vector3(54 + sx, 5.35, -35.5), Vector3(0.3, 1.2, 5.0), Color("90a4ae"), false)
+	for i in 3:
+		Lego.brick(self, Vector3(54, 5.15, -34.0 - i * 1.6), Vector3(6.0, 0.1, 0.25), Color("ffd54f"), false)
+	toast("Tangga LEGO ke menara selesai! Ambil Berlian di puncak.")
+
+func _build_monument():
+	Lego.solid(self, Vector3(0, 0.35, -5), Vector3(4.2, 0.7, 4.2), Color("9e9d89"), true)
+	Lego.solid(self, Vector3(0, 1.0, -5), Vector3(3.2, 0.6, 3.2), Color("b0bec5"), true)
+	Lego.solid(self, Vector3(0, 2.6, -5), Vector3(1.4, 2.6, 1.4), Color("78909c"), false)
+	for k in 3:
+		Lego.brick(self, Vector3(0, 1.55 + k * 0.8, -5), Vector3(1.8 - k * 0.18, 0.16, 1.8 - k * 0.18), Color("ffc107"), false, true)
+	Lego.brick(self, Vector3(0, 3.9, -5), Vector3(2.2, 0.3, 2.2), Color("ffd54f"), true, true)
+	var fig = Lego.minifig(self, "explorer")
+	fig["root"].position = Vector3(0, 4.05, -5)
+	fig["root"].scale = Vector3(1.25, 1.25, 1.25)
+	_spawn_burst(Vector3(0, 5, -5), Color("ffd54f"), 16)
+	toast("MENANG! Monumen LEGO berdiri megah di Alun-Alun!")
+	_finish_game()
+
+func _finish_game():
+	if won:
+		return
+	won = true
+	music.stop()
+	_play("menang")
+	win_lbl.text = "MENANG!\nSTUD: %06d\nPetualangan LEGO PostMan selesai. Jelajahi dunia bebas!" % stud_total
+	win_lbl.visible = true
