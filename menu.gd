@@ -158,7 +158,7 @@ func garage() -> void:
 	var n = _text(h, d["name"], 34, Color(d["color"]).lightened(0.25))
 	n.custom_minimum_size.x = 210
 	_button(h, ">", func(): _car(1))
-	_text(box, d["type"], 17, Color("4fc3f7"))
+	_text(box, "%s  (%d/%d)" % [d["type"], Settings.data["mobil"] + 1, Car.LIST.size()], 17, Color("4fc3f7"))
 	_stat("Kecepatan", d["speed"], 24.0, 30.0)
 	_stat("Akselerasi", d["accel"], 6.0, 20.0)
 	_stat("Belok", d["turn"], 1.4, 2.5)
@@ -203,15 +203,19 @@ func tracks() -> void:
 	game.set_preview(false)
 	var online = game.state == "lobby"
 	_page("tracks", "PILIH SIRKUIT", 1100, true)
-	var h = _row(box)
+	var grid = GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	box.add_child(grid)
 	for i in Track.LIST.size():
 		var info = Track.LIST[i]
 		var chosen = i == Settings.data["sirkuit"]
-		var b = _button(h, "", func():
+		var b = _button(grid, "", func():
 			Settings.put("sirkuit", i)
 			game.show_track(i)
 			tracks())
-		b.custom_minimum_size = Vector2(250, 220)
+		b.custom_minimum_size = Vector2(250, 160)
 		if chosen:
 			b.add_theme_stylebox_override("normal", _flat(Color(0.2, 0.28, 0.5, 0.97), GOLD, 16, 5))
 		var shape = TrackShape.new()
@@ -337,8 +341,16 @@ func set_results(rows: Array) -> void:
 		t.text = "\n".join(rows)
 
 func cup_page() -> void:
-	_page("cup", "TURNAMEN", 560, true)
-	_text(box, "4 balapan berurutan: Pantai, Gurun, Hutan, Kota.\nPoin dijumlahkan. Juara dapat bonus 500 koin.", 19)
+	_page("cup", "TURNAMEN", 620, true)
+	var cups = ["PIALA NUSANTARA", "PIALA PETUALANG"]
+	_button(box, "< %s >" % cups[game.cup_set], func():
+		game.cup_set = 1 - game.cup_set
+		cup_page())
+	var names = []
+	for i in 4:
+		names.append(Track.LIST[game.cup_set * 4 + i]["name"])
+	_text(box, "  •  ".join(names), 17)
+	_text(box, "Poin dijumlahkan. Juara dapat bonus 500 koin.", 18)
 	_button(box, "PUTARAN: %d" % Settings.data["putaran"], func():
 		Settings.put("putaran", {1: 3, 3: 5, 5: 1}.get(Settings.data["putaran"], 3))
 		cup_page())
@@ -373,12 +385,16 @@ func shop() -> void:
 func records() -> void:
 	_page("records", "REKOR", 640, true)
 	_text(box, "Balapan: %d    Menang: %d    Koin: %d" % [Settings.data["balapan"], Settings.data["menang"], Settings.data["koin"]], 20, Color("4fc3f7"))
+	var table = GridContainer.new()
+	table.columns = 2
+	table.add_theme_constant_override("h_separation", 30)
+	box.add_child(table)
 	for i in Track.LIST.size():
 		var parts = []
 		for n in [1, 3, 5]:
 			var t = Settings.data["rekor"].get("v2-%d-%d" % [i, n], 0.0)
-			parts.append("%dx: %s" % [n, "-" if t == 0.0 else "%.1f dtk" % t])
-		_text(box, "%s\n%s" % [Track.LIST[i]["name"], "    ".join(parts)], 19)
+			parts.append("%dx: %s" % [n, "-" if t == 0.0 else "%.1f" % t])
+		_text(table, "%s\n%s" % [Track.LIST[i]["name"], "   ".join(parts)], 17).custom_minimum_size.x = 280
 	_button(box, "KEMBALI", home, true)
 
 func credits() -> void:

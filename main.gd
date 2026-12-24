@@ -31,6 +31,7 @@ const VIEWS = [Vector2(9.0, 5.5), Vector2(13.0, 8.5), Vector2(6.5, 3.2)]
 var result_wait := 0.0
 var mode := "biasa"      # biasa, turnamen, waktu
 var cup_round := 0
+var cup_set := 0         # 0: sirkuit 1-4, 1: sirkuit 5-8
 var cup_points := {}     # nama -> poin
 var reward_text := ""
 var cup_roster: Array = []
@@ -139,7 +140,7 @@ func solo_start():
 	paused = false
 	var id = Settings.data["sirkuit"]
 	if mode == "turnamen":
-		id = cup_round
+		id = cup_set * 4 + cup_round
 	var roster = _roster({1: _mine()})
 	if mode == "waktu":
 		roster = [roster[0]]
@@ -301,7 +302,7 @@ func _begin(roster: Array, id: int, lap_count: int, level: int):
 				c.bonus = Settings.upgrades(r["kind"])
 		cars.append(c)
 	for c in cars:
-		c.dusty = id != 3
+		c.dusty = id not in [3, 7]
 	for k in ([] if mode == "waktu" and not is_online() else [0.07, 0.19, 0.33, 0.45, 0.58, 0.7, 0.83, 0.93]):
 		for side in [-4.0, 0.0, 4.0]:
 			var p: Vector2 = track.at(track.size() * k, side)

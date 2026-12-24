@@ -30,6 +30,14 @@ const LIST = [
 		"points": [[0,0],[52,0],[88,-18],[84,-56],[48,-62],[32,-92],[58,-116],[102,-106],[136,-126],[128,-166],[88,-174],[70,-208],[30,-222],[6,-194],[20,-160],[-6,-132],[-42,-146],[-44,-188],[-76,-216],[-118,-202],[-118,-162],[-88,-134],[-96,-100],[-136,-90],[-148,-48],[-118,-20],[-86,-44],[-54,-62],[-34,-36],[-30,-6]]},
 	{"name": "Kota Malam", "ground": "20242e", "road": "3a3f4b", "curb": "29b6f6", "sky": "0b1030", "light": 0.35,
 		"points": [[0,0],[70,0],[130,0],[154,-24],[154,-70],[130,-90],[86,-90],[70,-112],[86,-136],[140,-136],[164,-160],[158,-204],[126,-216],[52,-216],[30,-196],[30,-150],[8,-130],[-24,-140],[-30,-196],[-52,-216],[-104,-216],[-124,-194],[-118,-158],[-84,-140],[-70,-112],[-84,-90],[-130,-84],[-148,-60],[-146,-22],[-120,0],[-60,0]]},
+	{"name": "Gunung Salju", "ground": "dfe9f5", "road": "6b7788", "curb": "1e88e5", "sky": "cfe6ff", "light": 0.8,
+		"points": [[0,0],[64,0],[112,-12],[120,-54],[88,-74],[92,-106],[136,-118],[150,-158],[126,-194],[84,-188],[70,-150],[40,-134],[8,-150],[4,-196],[-32,-220],[-72,-204],[-72,-164],[-44,-136],[-52,-100],[-94,-96],[-130,-118],[-164,-98],[-164,-54],[-130,-30],[-96,-46],[-62,-38],[-40,-6]]},
+	{"name": "Gunung Api", "ground": "4a302c", "road": "4b444c", "curb": "ff6f00", "sky": "5a1f18", "light": 0.7,
+		"points": [[0,0],[76,0],[132,-6],[156,-42],[136,-76],[96,-66],[62,-44],[30,-58],[34,-96],[74,-108],[118,-120],[150,-150],[140,-192],[100,-200],[72,-170],[34,-160],[6,-188],[-10,-226],[-54,-232],[-80,-202],[-62,-168],[-28,-146],[-30,-108],[-68,-92],[-100,-116],[-138,-128],[-166,-100],[-154,-62],[-118,-52],[-108,-20],[-64,0]]},
+	{"name": "Sawah Desa", "ground": "6aa84f", "road": "8d7b62", "curb": "d84315", "sky": "bfe3ff", "light": 0.95,
+		"points": [[0,0],[60,0],[104,0],[132,-28],[118,-62],[78,-66],[58,-92],[76,-122],[122,-120],[156,-136],[160,-176],[128,-198],[90,-184],[66,-156],[28,-152],[-2,-180],[-40,-194],[-74,-172],[-70,-134],[-36,-112],[-30,-78],[-58,-56],[-98,-68],[-132,-60],[-140,-26],[-116,-2],[-64,0]]},
+	{"name": "Negeri Permen", "ground": "ffc4dd", "road": "8e6ab0", "curb": "ff4081", "sky": "d9c4ff", "light": 0.9,
+		"points": [[0,0],[56,0],[96,-20],[88,-58],[50,-68],[42,-102],[76,-124],[116,-114],[150,-132],[146,-174],[108,-190],[82,-164],[44,-156],[20,-186],[-18,-200],[-46,-174],[-30,-138],[-8,-108],[-28,-78],[-68,-82],[-86,-116],[-124,-126],[-150,-98],[-136,-62],[-104,-52],[-88,-20],[-50,0]]},
 ]
 
 var points := PackedVector2Array()
@@ -116,6 +124,10 @@ const LOOK = [
 	{"top": "3b6fc4", "horizon": "ffc98a", "sun": "ffd9a0", "g2": "c08a45"},
 	{"top": "2a7f9e", "horizon": "c9efd8", "sun": "fff6d8", "g2": "5a9a45"},
 	{"top": "03061a", "horizon": "3a2a6e", "sun": "9fb4ff", "g2": "2b3040"},
+	{"top": "4a7fc8", "horizon": "e3f2ff", "sun": "f2f6ff", "g2": "c3d6ee"},
+	{"top": "1a0808", "horizon": "a8442a", "sun": "ffb38a", "g2": "2a1a1a"},
+	{"top": "2179d6", "horizon": "d6f0ff", "sun": "fff3d0", "g2": "88c05a"},
+	{"top": "8f7bea", "horizon": "ffd9ec", "sun": "fff0f6", "g2": "ffaed0"},
 ]
 
 func _environment() -> void:
@@ -282,6 +294,36 @@ func _scenery(deco: Node3D, index: int) -> void:
 					Lego.brick(deco, at3 + Vector3(0, h / 2, 0), Vector3(0.9, h, 0.9), Color("5d4037"), false)
 					for k in 3:
 						Lego.brick(deco, at3 + Vector3(0, h + k * 0.7, 0), Vector3(4.5 - k * 1.2, 0.7, 4.5 - k * 1.2), Color("2e7d32").lightened(k * 0.12), false)
+			4:
+				if placed % 9 == 0:
+					_snowman(deco, at3)
+				elif placed % 4 == 0:
+					_rock(deco, at3, h, Color("b3e5fc"), rng)
+				else:
+					_pine(deco, at3, h + 1.5)
+			5:
+				if placed % 7 == 0:
+					_pool_disc(deco, at3, rng.randf_range(4.0, 8.0), Color("ff6d00"), true)
+				elif placed % 3 == 0:
+					_dead_tree(deco, at3, h, rng)
+				else:
+					_spike(deco, at3, h, rng)
+			6:
+				if placed % 11 == 0:
+					_house(deco, at3, rng)
+				elif placed % 3 == 0:
+					_paddy(deco, at3, rng)
+				elif placed % 3 == 1:
+					_palm(deco, at3, h + 1.5, rng)
+				else:
+					_bamboo(deco, at3, h + 1.0, rng)
+			7:
+				if placed % 4 == 0:
+					_cupcake(deco, at3, rng)
+				elif placed % 2 == 0:
+					_cane(deco, at3, h + 1.0)
+				else:
+					_lollipop(deco, at3, h + 1.0, rng)
 			3:
 				var tall := rng.randf_range(5.0, 16.0)
 				Lego.brick(deco, at3 + Vector3(0, tall / 2, 0), Vector3(5, tall, 5), [Color("263252"), Color("37364f"), Color("1f3a4d")][rng.randi() % 3], false)
@@ -354,7 +396,8 @@ func _extras(deco: Node3D) -> void:
 	if index == 3:
 		Lego.sph(self, Vector3(area.position.x, 55, area.position.y - 80), 9.0, Color("fff8e1"), true)
 	# semak, batu, dan detail kecil
-	var bits = [["ef5350", "ffffff", "43a047"], ["a1673f", "c99a5b", "7a8b3a"], ["2e7d32", "66bb6a", "ec407a"], ["455a64", "29b6f6", "ec407a"]][index]
+	var bits = [["ef5350", "ffffff", "43a047"], ["a1673f", "c99a5b", "7a8b3a"], ["2e7d32", "66bb6a", "ec407a"], ["455a64", "29b6f6", "ec407a"],
+		["ffffff", "cfe8ff", "b0bec5"], ["2b1d1d", "4e342e", "bf360c"], ["558b2f", "8d6e63", "fbc02d"], ["ff80ab", "80deea", "fff176"]][index]
 	for k in 650:
 		var p := _random_spot(rng, 35.0)
 		if not _free_spot(p, WALL + 1.6):
@@ -382,6 +425,18 @@ func _extras(deco: Node3D) -> void:
 		2:
 			_flat(self, Vector3(east + 15, 14, mid.y), Vector3(30, 28, 14), "6d7a5a")
 			_flat(self, Vector3(east + 15, 14, mid.y + 7.5), Vector3(8, 28, 1), "81d4fa", true)
+		4:
+			_peak(Vector3(east + 40, 0, mid.y), 55.0, 62.0, Color("8fa9c4"), Color("ffffff"))
+		5:
+			_peak(Vector3(east + 40, 0, mid.y), 60.0, 55.0, Color("3a2622"), Color("ff6d00"))
+			var smoke := Model.mat(Color("6d5f5c"), 0.0, 1.0)
+			for k in 7:
+				Model.ball(self, Vector3(east + 40 + k * 4.0, 60.0 + k * 7.0, mid.y), Vector3.ONE * (10.0 + k * 3.0), smoke)
+		6:
+			_peak(Vector3(east + 50, 0, mid.y - 45), 60.0, 55.0, Color("4a7f5a"), Color("7fae8a"))
+			_peak(Vector3(east + 60, 0, mid.y + 55), 55.0, 45.0, Color("3f6f62"), Color("77a493"))
+		7:
+			_lollipop(self, Vector3(east + 10, 0, mid.y), 30.0, rng)
 
 func _light_pool(p: Vector2) -> void:
 	var mi = MeshInstance3D.new()
@@ -419,7 +474,7 @@ func _landscape(deco: Node3D) -> void:
 	var rng = RandomNumberGenerator.new()
 	rng.seed = 900 + index
 	var placed: Array = []
-	var want: int = [36, 26, 110, 160][index]
+	var want: int = [36, 26, 110, 160, 0, 0, 0, 0][index]
 	for k in 4000:
 		if placed.size() >= want:
 			break
@@ -445,21 +500,22 @@ func _landscape(deco: Node3D) -> void:
 			if _free_spot(p, WALL + 1.6):
 				if index == 3 and i % 10 == 0:
 					_model(LAMP, p, 6.0, atan2(-normals[i].x * side, -normals[i].y * side))
-				elif index != 1:
+				elif index in [0, 2]:
 					_model(BUSH, p, rng.randf_range(2.5, 4.5), rng.randf() * TAU)
 	for k in 3:
 		var p := Vector2(area.position.x + k * area.size.x / 2.0, area.end.y + 26.0)
 		if _free_spot(p, WALL + 5.0):
 			_model(TOWER, p, 6.0, 0.0)
 	# perbukitan jauh mengelilingi arena
-	var tint: Color = [Color("6fae5a"), Color("b9813f"), Color("2f6b3a"), Color("151c3a")][index]
+	var tint: Color = [Color("6fae5a"), Color("b9813f"), Color("2f6b3a"), Color("151c3a"),
+		Color("e8f1fb"), Color("2a1614"), Color("4f8f52"), Color("d59bd8")][index]
 	for k in 26:
 		var a := TAU * k / 26.0
 		var at := Vector3(area.get_center().x + cos(a) * (area.size.x / 2 + 110.0), 0, area.get_center().y + sin(a) * (area.size.y / 2 + 110.0))
 		if index == 0 and at.z < area.position.y - 30.0:
 			continue
 		var h := rng.randf_range(18.0, 48.0)
-		var hill = Lego.cyl(self, at + Vector3(0, h / 2 - 1, 0), 1.0, h, tint.lightened(rng.randf() * 0.12), false, Vector3.ZERO, h * (0.3 if index == 1 else 0.12), h * 1.25, 8)
+		var hill = Lego.cyl(self, at + Vector3(0, h / 2 - 1, 0), 1.0, h, tint.lightened(rng.randf() * 0.12), false, Vector3.ZERO, h * (0.3 if index == 1 else 0.05 if index == 4 else 0.12), h * 1.25, 8)
 		hill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func _ramps() -> void:
@@ -563,7 +619,7 @@ func _rock(deco: Node3D, at3: Vector3, size: float, color: Color, rng: RandomNum
 
 # rumput ribuan helai, satu panggilan gambar per petak
 func _grass(deco: Node3D) -> void:
-	if index == 3:
+	if index in [3, 4, 5, 7]:
 		return
 	var st = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -575,14 +631,14 @@ func _grass(deco: Node3D) -> void:
 			st.set_normal(Vector3.UP)
 			st.add_vertex(v)
 	var blade := st.commit()
-	var color: Color = [Color("8a9a4a"), Color("a88a42"), Color("5fae45")][index]
+	var color: Color = {0: Color("8a9a4a"), 1: Color("a88a42"), 2: Color("5fae45"), 6: Color("58a63c")}[index]
 	var m := Model.mat(color, 0.0, 0.9)
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var rng = RandomNumberGenerator.new()
 	rng.seed = 77
 	var cells := {}
 	for i in points.size():
-		for k in [14, 10, 26][index]:
+		for k in {0: 14, 1: 10, 2: 26, 6: 20}[index]:
 			var side := -1.0 if rng.randf() < 0.5 else 1.0
 			var p: Vector2 = points[i] + normals[i] * side * rng.randf_range(HALF + 1.2, WALL + 9.0) + tangent(i) * rng.randf_range(-1.5, 1.5)
 			if points[nearest(p)].distance_to(p) < HALF + 1.0:
@@ -671,3 +727,108 @@ func _stand(deco: Node3D, base: Vector2, out: Vector2, t: Vector2, rng: RandomNu
 			var next: Vector3 = centre + along * (k * 1.2 - 6.0) + back * (5.2 - f * 6.0) + Vector3(0, 7.2 + sin(f * PI) * 0.8 - f * 0.6, 0)
 			Model.tube(deco, last, next, 0.62, red if k % 2 == 0 else white)
 			last = next
+
+# ---------- benda sirkuit tambahan ----------
+func _pine(deco: Node3D, at3: Vector3, h: float) -> void:
+	Model.tube(deco, at3, at3 + Vector3(0, h * 0.35, 0), 0.3, Model.mat(Color("6d4c41"), 0.0, 0.9))
+	var green := Model.mat(Color("2f6f55"), 0.0, 0.8)
+	var snow := Model.mat(Color("ffffff"), 0.0, 0.6)
+	for k in 3:
+		var base := at3 + Vector3(0, h * (0.25 + k * 0.25), 0)
+		var r := 2.0 - k * 0.45
+		Model.tube(deco, base, base + Vector3(0, h * 0.4, 0), r, green, 0.05)
+		Model.tube(deco, base + Vector3(0, h * 0.22, 0), base + Vector3(0, h * 0.41, 0), r * 0.48, snow, 0.05)
+
+func _snowman(deco: Node3D, at3: Vector3) -> void:
+	var snow := Model.mat(Color("ffffff"), 0.0, 0.6)
+	var coal := Model.mat(Color("212121"), 0.0, 0.8)
+	Model.ball(deco, at3 + Vector3(0, 1.0, 0), Vector3.ONE * 2.4, snow)
+	Model.ball(deco, at3 + Vector3(0, 2.7, 0), Vector3.ONE * 1.6, snow)
+	Model.ball(deco, at3 + Vector3(0, 3.9, 0), Vector3.ONE * 1.1, snow)
+	Model.tube(deco, at3 + Vector3(0, 4.3, 0), at3 + Vector3(0, 5.2, 0), 0.4, coal)
+	Model.tube(deco, at3 + Vector3(0, 3.3, 0), at3 + Vector3(0, 3.5, 0), 0.65, Model.mat(Color("e53935"), 0.0, 0.7))
+	Model.tube(deco, at3 + Vector3(0, 3.9, 0.5), at3 + Vector3(0, 3.85, 1.2), 0.14, Model.mat(Color("ff8f00"), 0.0, 0.6), 0.01)
+
+func _pool_disc(deco: Node3D, at3: Vector3, r: float, color: Color, glow: bool) -> void:
+	Model.tube(deco, at3 + Vector3(0, -0.1, 0), at3 + Vector3(0, 0.12, 0), r * 0.6, Model.mat(color, 0.0, 0.2, glow))
+	var rim := Model.mat(Color("241714"), 0.0, 0.9)
+	for k in 9:
+		var a := TAU * k / 9.0
+		Model.ball(deco, at3 + Vector3(cos(a), 0, sin(a)) * r * 0.62, Vector3(r * 0.34, r * 0.2, r * 0.34), rim)
+
+func _spike(deco: Node3D, at3: Vector3, h: float, rng: RandomNumberGenerator) -> void:
+	var rock := Model.mat(Color("2b1d1d"), 0.1, 0.8)
+	for k in 3:
+		var foot := at3 + Vector3(rng.randf_range(-1.2, 1.2), 0, rng.randf_range(-1.2, 1.2))
+		Model.tube(deco, foot, foot + Vector3(rng.randf_range(-0.6, 0.6), h * (1.0 - k * 0.25), rng.randf_range(-0.6, 0.6)), 1.0 - k * 0.2, rock, 0.05)
+
+func _dead_tree(deco: Node3D, at3: Vector3, h: float, rng: RandomNumberGenerator) -> void:
+	var wood := Model.mat(Color("1b1210"), 0.0, 0.9)
+	Model.tube(deco, at3, at3 + Vector3(0, h, 0), 0.3, wood, 0.12)
+	for k in 4:
+		var from := at3 + Vector3(0, h * (0.45 + k * 0.14), 0)
+		Model.tube(deco, from, from + Vector3(cos(k * 1.9), rng.randf_range(0.5, 1.1), sin(k * 1.9)) * 1.3, 0.13, wood, 0.03)
+
+func _house(deco: Node3D, at3: Vector3, rng: RandomNumberGenerator) -> void:
+	_flat(deco, at3 + Vector3(0, 1.3, 0), Vector3(5, 2.6, 4), ["f5deb3", "b0855a", "e8c9a0"][rng.randi() % 3])
+	_flat(deco, at3 + Vector3(0, 0.9, 2.02), Vector3(1.1, 1.8, 0.1), "5d4037")
+	for x in [-1.6, 1.6]:
+		_flat(deco, at3 + Vector3(x, 1.5, 2.02), Vector3(0.9, 0.9, 0.1), "4fc3f7")
+	var roof := Model.mat(Color("b23b2a"), 0.1, 0.6)
+	for k in 12:  # atap pelana
+		var x := -2.9 + k * 0.53
+		for side in [-1.0, 1.0]:
+			Model.tube(deco, at3 + Vector3(x, 4.3, 0), at3 + Vector3(x, 2.5, side * 2.7), 0.28, roof)
+
+func _paddy(deco: Node3D, at3: Vector3, rng: RandomNumberGenerator) -> void:
+	_flat(deco, at3 + Vector3(0, 0.03, 0), Vector3(7, 0.08, 7), "4f8f8a")
+	for x in [-3.6, 3.6]:
+		_flat(deco, at3 + Vector3(x, 0.15, 0), Vector3(0.4, 0.3, 7.6), "8d6e4f")
+		_flat(deco, at3 + Vector3(0, 0.15, x), Vector3(7.6, 0.3, 0.4), "8d6e4f")
+	var rice := Model.mat(Color("9ccc3c") if rng.randf() < 0.6 else Color("e6c34a"), 0.0, 0.8)
+	for i in 5:
+		for j in 5:
+			var foot := at3 + Vector3(-2.6 + i * 1.3, 0, -2.6 + j * 1.3)
+			Model.tube(deco, foot, foot + Vector3(0, 0.8, 0), 0.22, rice, 0.02)
+
+func _bamboo(deco: Node3D, at3: Vector3, h: float, rng: RandomNumberGenerator) -> void:
+	var stem := Model.mat(Color("7cb342"), 0.2, 0.5)
+	for k in 5:
+		var foot := at3 + Vector3(rng.randf_range(-0.9, 0.9), 0, rng.randf_range(-0.9, 0.9))
+		var top := foot + Vector3(rng.randf_range(-0.8, 0.8), h * rng.randf_range(0.8, 1.2), rng.randf_range(-0.8, 0.8))
+		Model.tube(deco, foot, top, 0.12, stem)
+		Model.ball(deco, top, Vector3(1.4, 0.6, 1.4), Model.mat(Color("558b2f"), 0.0, 0.8))
+
+const CANDY = ["ff4081", "7c4dff", "00bcd4", "ffca28", "66bb6a", "ff7043"]
+
+func _lollipop(deco: Node3D, at3: Vector3, h: float, rng: RandomNumberGenerator) -> void:
+	Model.tube(deco, at3, at3 + Vector3(0, h, 0), h * 0.04, Model.mat(Color("ffffff"), 0.2, 0.4))
+	var top := at3 + Vector3(0, h + h * 0.3, 0)
+	var first := rng.randi() % CANDY.size()
+	for k in 3:
+		var d := h * (0.65 - k * 0.2)
+		Model.ball(deco, top, Vector3(d, d, h * (0.14 + k * 0.04)), Model.mat(Color(CANDY[(first + k * 2) % CANDY.size()]), 0.2, 0.25))
+
+func _cane(deco: Node3D, at3: Vector3, h: float) -> void:
+	var colors := [Model.mat(Color("e53935"), 0.3, 0.25), Model.mat(Color("ffffff"), 0.3, 0.25)]
+	var path: Array = []
+	for k in 7:
+		path.append(at3 + Vector3(0, h * k / 6.0, 0))
+	for k in range(1, 8):
+		var a := PI - k * PI / 7.0
+		path.append(at3 + Vector3(1.0 + cos(a), h + sin(a), 0))
+	for k in path.size() - 1:
+		Model.tube(deco, path[k], path[k + 1], 0.35, colors[k % 2])
+
+func _cupcake(deco: Node3D, at3: Vector3, rng: RandomNumberGenerator) -> void:
+	Model.tube(deco, at3, at3 + Vector3(0, 2.0, 0), 1.3, Model.mat(Color("a1663f"), 0.0, 0.8), 1.9)
+	var cream := Model.mat(Color(CANDY[rng.randi() % CANDY.size()]).lightened(0.35), 0.1, 0.35)
+	for k in 3:
+		var d := 4.0 - k * 1.1
+		Model.ball(deco, at3 + Vector3(0, 2.2 + k * 0.8, 0), Vector3(d, d * 0.45, d), cream)
+	Model.ball(deco, at3 + Vector3(0, 4.6, 0), Vector3.ONE * 0.9, Model.mat(Color("d50000"), 0.4, 0.15))
+
+# gunung kerucut dengan puncak beda warna
+func _peak(at3: Vector3, h: float, r: float, color: Color, cap: Color) -> void:
+	Model.tube(self, at3, at3 + Vector3(0, h, 0), r, Model.mat(color, 0.0, 0.95), r * 0.18)
+	Model.tube(self, at3 + Vector3(0, h * 0.72, 0), at3 + Vector3(0, h + 0.3, 0), r * 0.42, Model.mat(cap, 0.0, 0.6, cap.r > 0.9 and cap.g < 0.6), r * 0.19)

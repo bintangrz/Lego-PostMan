@@ -120,6 +120,15 @@ static func lamps(p: Vector3, parent: Node3D, color := Color("fff8c4")) -> void:
 	for x in [-1.0, 1.0]:
 		ball(parent, Vector3(x * p.x, p.y, p.z), Vector3(0.26, 0.2, 0.14), mat(color, 0.0, 0.2, true))
 
+static func loft_side(p: Node3D, x: float, back: float, front: float, material: Material) -> void:
+	var door := Node3D.new()
+	door.position.x = x
+	p.add_child(door)
+	loft(door, [[back, 0.04, 0.5, 0.98], [front, 0.04, 0.5, 0.98]], material)
+
+static func maf(k: int) -> float:  # duri makin turun ke arah ekor
+	return maxf(0.0, k - 3) * 0.12
+
 ## Mengisi "body" dan mengembalikan daftar roda
 static func build(body: Node3D, kind: int, color: Color) -> Array:
 	var shell = Node3D.new()
@@ -258,7 +267,7 @@ static func build(body: Node3D, kind: int, color: Color) -> Array:
 				tube(shell, Vector3(x * 0.4, 0.75, -1.1), Vector3(x * 0.95, 0.6, -1.15), 0.08, chrome)
 			tube(shell, Vector3(0, 1.3, -1.35), Vector3(0, 2.15, -1.9), 0.12, red, 0.03)
 			spec = [[0.95, 1.45, 0.85, 0.8], [1.1, -1.15, 1.05, 1.1]]
-		_:  # Kumbang: mobil mini bulat
+		7:  # Kumbang: mobil mini bulat
 			ball(shell, Vector3(0, 0.85, 0.05), Vector3(1.55, 0.9, 3.0), paint, 24)
 			ball(shell, Vector3(0, 1.3, -0.25), Vector3(1.35, 1.2, 1.75), paint, 24)
 			ball(shell, Vector3(0, 1.45, 0.3), Vector3(1.05, 0.65, 0.8), glass, 20)
@@ -275,10 +284,143 @@ static func build(body: Node3D, kind: int, color: Color) -> Array:
 			lamps(Vector3(0.5, 0.82, 1.38), shell)
 			lamps(Vector3(0.45, 0.9, -1.4), shell, Color("ff1744"))
 			spec = [[0.92, 1.0, 0.85, 1.1], [0.92, -1.0, 0.85, 1.1]]
+		8:  # Merpati: mobil pos PostMan dengan kotak surat di atap
+			loft(shell, [[-1.8, 0.86, 0.5, 2.15], [0.35, 0.86, 0.5, 2.15]], paint)
+			loft(shell, [[0.35, 0.84, 0.5, 1.6], [1.25, 0.82, 0.5, 1.5], [1.85, 0.7, 0.55, 1.05]], paint)
+			loft(shell, [[0.38, 0.74, 1.45, 2.05], [1.0, 0.72, 1.3, 1.6]], glass)
+			for x in [-0.88, 0.88]:  # amplop di dinding
+				tube(shell, Vector3(x, 1.0, -1.35), Vector3(x, 1.0, -0.15), 0.05, white)
+				tube(shell, Vector3(x, 1.65, -1.35), Vector3(x, 1.65, -0.15), 0.05, white)
+				tube(shell, Vector3(x, 1.0, -1.35), Vector3(x, 1.65, -1.35), 0.05, white)
+				tube(shell, Vector3(x, 1.0, -0.15), Vector3(x, 1.65, -0.15), 0.05, white)
+				tube(shell, Vector3(x, 1.65, -1.35), Vector3(x, 1.25, -0.75), 0.05, white)
+				tube(shell, Vector3(x, 1.25, -0.75), Vector3(x, 1.65, -0.15), 0.05, white)
+				for z in [1.15, -1.15]:
+					arch(shell, x * 1.0, z, 0.52, 0.64, 0.11, dark)
+			loft(shell, [[-1.3, 0.55, 2.2, 2.65], [-0.5, 0.55, 2.2, 2.65]], white)
+			loft(shell, [[-0.3, 0.3, 2.2, 2.5], [0.15, 0.3, 2.2, 2.5]], mat(Color("8d6e63"), 0.0, 0.8))
+			tube(shell, Vector3(-0.85, 0.62, 1.9), Vector3(0.85, 0.62, 1.9), 0.1, chrome)
+			lamps(Vector3(0.45, 0.9, 1.85), shell)
+			lamps(Vector3(0.6, 0.85, -1.82), shell, Color("ff1744"))
+			spec = [[0.98, 1.15, 0.9, 1.0], [0.98, -1.15, 0.9, 1.0]]
+		9:  # Bajaj: roda tiga beratap
+			loft(shell, [[-1.4, 0.82, 0.45, 1.15], [0.3, 0.8, 0.45, 1.05], [1.0, 0.45, 0.5, 1.25], [1.45, 0.25, 0.6, 1.0]], paint)
+			for x in [-0.78, 0.78]:
+				tube(shell, Vector3(x, 1.0, -1.35), Vector3(x, 2.1, -1.3), 0.08, dark)
+				tube(shell, Vector3(x * 0.6, 1.2, 0.85), Vector3(x * 0.75, 2.1, 0.45), 0.08, dark)
+				arch(shell, x * 1.05, -1.0, 0.52, 0.64, 0.13, paint)
+			loft(shell, [[-1.5, 0.86, 2.05, 2.28], [0.6, 0.78, 2.05, 2.25]], mat(Color("ffca28"), 0.1, 0.5))
+			loft(shell, [[-1.45, 0.78, 1.1, 2.05], [-1.3, 0.78, 1.1, 2.05]], paint)
+			driver(shell, Vector3(0, 1.25, 0.0), suit, Color("fafafa"))
+			tube(shell, Vector3(-0.4, 1.3, 0.8), Vector3(0.4, 1.3, 0.8), 0.05, chrome)
+			lamps(Vector3(0.0, 1.05, 1.45), shell)
+			lamps(Vector3(0.65, 0.8, -1.42), shell, Color("ff1744"))
+			spec = [[0.0, 1.35, 0.85, 1.1], [1.0, -1.0, 0.9, 1.1]]
+		10:  # Angkot: minibus dengan rak atap
+			loft(shell, [[-1.9, 0.86, 0.45, 1.25], [1.4, 0.86, 0.45, 1.25], [1.9, 0.76, 0.55, 1.0]], paint)
+			loft(shell, [[-1.85, 0.8, 1.2, 1.95], [0.9, 0.8, 1.2, 1.95], [1.55, 0.74, 1.15, 1.25]], glass)
+			loft(shell, [[-1.9, 0.86, 1.9, 2.15], [0.95, 0.86, 1.9, 2.12]], paint)
+			for x in [-0.82, 0.82]:
+				for z in [-1.8, -0.9, 0.0, 0.9]:
+					tube(shell, Vector3(x, 1.2, z), Vector3(x, 1.95, z), 0.07, paint)
+				tube(shell, Vector3(x * 1.06, 0.95, -1.8), Vector3(x * 1.06, 0.95, 1.4), 0.07, mat(Color("ffca28"), 0.2, 0.4))
+				tube(shell, Vector3(x * 0.8, 2.35, -1.6), Vector3(x * 0.8, 2.35, 0.6), 0.05, chrome)
+				for z in [1.2, -1.2]:
+					arch(shell, x * 1.05, z, 0.52, 0.64, 0.11, dark)
+			loft(shell, [[-1.2, 0.5, 2.2, 2.55], [-0.4, 0.5, 2.2, 2.55]], mat(Color("8d6e63"), 0.0, 0.8))
+			loft(shell, [[0.6, 0.45, 2.15, 2.45], [0.85, 0.45, 2.15, 2.45]], mat(Color("ffca28"), 0.0, 0.3, true))
+			lamps(Vector3(0.5, 0.8, 1.9), shell)
+			lamps(Vector3(0.6, 0.85, -1.92), shell, Color("ff1744"))
+			spec = [[0.98, 1.2, 0.9, 1.0], [0.98, -1.2, 0.9, 1.0]]
+		11:  # Patroli: sedan polisi dengan lampu rotator
+			loft(shell, [[-1.95, 0.8, 0.5, 1.02], [-1.3, 0.9, 0.36, 1.08], [0.9, 0.9, 0.36, 1.0], [1.95, 0.7, 0.45, 0.8]], paint)
+			loft(shell, [[-1.05, 0.66, 1.0, 1.1], [-0.65, 0.7, 1.0, 1.62], [0.25, 0.68, 1.0, 1.62], [0.8, 0.6, 0.95, 1.05]], glass)
+			loft(shell, [[-0.7, 0.64, 1.56, 1.72], [0.3, 0.62, 1.56, 1.72]], paint)
+			for x in [-0.91, 0.91]:
+				loft_side(shell, x * 0.98, -0.75, 0.65, mat(Color("151a24"), 0.3, 0.3))
+				for z in [1.25, -1.25]:
+					arch(shell, x * 1.0, z, 0.52, 0.64, 0.11, dark)
+			ball(shell, Vector3(-0.3, 1.84, -0.2), Vector3(0.45, 0.28, 0.45), red)
+			ball(shell, Vector3(0.3, 1.84, -0.2), Vector3(0.45, 0.28, 0.45), mat(Color("2979ff"), 0.0, 0.2, true))
+			tube(shell, Vector3(-0.7, 0.55, 2.02), Vector3(0.7, 0.55, 2.02), 0.1, dark)
+			lamps(Vector3(0.48, 0.68, 1.93), shell)
+			lamps(Vector3(0.55, 0.85, -1.95), shell, Color("ff1744"))
+			spec = [[1.0, 1.25, 0.92, 1.1], [1.0, -1.25, 0.92, 1.1]]
+		12:  # Damkar: truk pemadam dengan tangga
+			loft(shell, [[0.55, 0.9, 0.55, 2.0], [1.75, 0.9, 0.55, 2.0], [2.05, 0.8, 0.6, 1.5]], paint)
+			loft(shell, [[1.0, 0.84, 1.35, 1.9], [1.82, 0.82, 1.3, 1.85], [2.07, 0.72, 1.3, 1.4]], glass)
+			loft(shell, [[-2.1, 0.9, 0.6, 1.55], [0.45, 0.9, 0.6, 1.55]], paint)
+			for x in [-0.45, 0.45]:
+				tube(shell, Vector3(x, 1.75, -2.3), Vector3(x, 2.35, 0.9), 0.08, chrome)
+			for k in 10:
+				var f := k / 9.0
+				tube(shell, Vector3(-0.45, 1.75 + f * 0.6, -2.3 + f * 3.2), Vector3(0.45, 1.75 + f * 0.6, -2.3 + f * 3.2), 0.05, chrome)
+			for x in [-0.93, 0.93]:
+				tube(shell, Vector3(x, 1.15, -2.0), Vector3(x, 1.15, 0.4), 0.06, white)
+				for z in [-1.5, -0.7, 0.1]:
+					ball(shell, Vector3(x, 0.95, z), Vector3(0.1, 0.4, 0.55), chrome)
+				for z in [1.35, -1.35]:
+					arch(shell, x * 1.06, z, 0.62, 0.75, 0.12, dark)
+			ball(shell, Vector3(-0.35, 2.1, 1.3), Vector3.ONE * 0.3, red)
+			ball(shell, Vector3(0.35, 2.1, 1.3), Vector3.ONE * 0.3, red)
+			tube(shell, Vector3(-0.85, 0.65, 2.12), Vector3(0.85, 0.65, 2.12), 0.13, chrome)
+			lamps(Vector3(0.55, 0.95, 2.08), shell)
+			lamps(Vector3(0.6, 0.9, -2.12), shell, Color("ff1744"))
+			spec = [[1.02, 1.35, 1.1, 1.2], [1.02, -1.35, 1.1, 1.2]]
+		13:  # Juragan: traktor sawah
+			loft(shell, [[0.0, 0.42, 0.7, 1.35], [1.5, 0.4, 0.7, 1.3], [1.75, 0.34, 0.75, 1.15]], paint)
+			loft(shell, [[-1.5, 0.62, 0.7, 1.15], [0.0, 0.6, 0.7, 1.15]], paint)
+			for y in [0.85, 1.02, 1.19]:
+				tube(shell, Vector3(-0.3, y, 1.77), Vector3(0.3, y, 1.77), 0.045, dark)
+			tube(shell, Vector3(0.28, 1.2, 0.9), Vector3(0.28, 2.3, 0.9), 0.09, dark)
+			tube(shell, Vector3(0.28, 2.3, 0.9), Vector3(0.28, 2.45, 0.9), 0.14, chrome)
+			for x in [-0.65, 0.65]:
+				tube(shell, Vector3(x, 1.1, -1.3), Vector3(x, 2.5, -1.2), 0.07, dark)
+				tube(shell, Vector3(x, 1.1, -0.1), Vector3(x, 2.5, -0.2), 0.07, dark)
+				arch(shell, x * 1.6, -0.95, 0.85, 1.0, 0.18, paint)
+				tube(shell, Vector3(x * 0.6, 0.55, 1.35), Vector3(x * 1.3, 0.45, 1.35), 0.1, dark)
+			loft(shell, [[-1.35, 0.75, 2.45, 2.65], [-0.05, 0.75, 2.45, 2.65]], mat(Color("fdd835"), 0.2, 0.4))
+			driver(shell, Vector3(0, 1.4, -0.75), suit, Color("c9a15a"))
+			lamps(Vector3(0.25, 1.22, 1.76), shell)
+			spec = [[0.92, 1.35, 0.8, 0.9], [1.1, -0.95, 1.55, 1.6]]
+		14:  # Alien: piring terbang melayang
+			ball(shell, Vector3(0, 0.95, 0), Vector3(3.0, 0.7, 3.4), paint, 28)
+			ball(shell, Vector3(0, 0.8, 0), Vector3(2.0, 0.65, 2.3), chrome, 24)
+			ball(shell, Vector3(0, 1.3, 0), Vector3(1.45, 1.35, 1.55), mat(Color("80d8ff"), 0.9, 0.05), 24)
+			ball(shell, Vector3(0, 1.98, 0.1), Vector3(0.5, 0.42, 0.5), mat(Color("76ff03"), 0.0, 0.3, true), 16)
+			for x in [-0.14, 0.14]:
+				ball(shell, Vector3(x, 2.02, 0.34), Vector3(0.14, 0.2, 0.08), dark)
+			for k in 10:
+				var a := TAU * k / 10.0
+				ball(shell, Vector3(cos(a) * 1.38, 0.98, sin(a) * 1.57), Vector3.ONE * 0.22, mat(Color("fff176") if k % 2 == 0 else Color("ff4081"), 0.0, 0.2, true))
+			for k in 3:
+				var a := TAU * k / 3.0
+				ball(shell, Vector3(cos(a) * 0.7, 0.42, sin(a) * 0.8), Vector3(0.55, 0.2, 0.55), mat(Color("40c4ff"), 0.0, 0.2, true))
+		_:  # Rex: mobil kepala dinosaurus
+			loft(shell, [[-1.7, 0.6, 0.55, 1.2], [-0.8, 0.82, 0.45, 1.45], [0.5, 0.78, 0.45, 1.3], [1.0, 0.6, 0.5, 1.2]], paint)
+			loft(shell, [[0.8, 0.55, 1.2, 2.05], [1.6, 0.56, 1.3, 2.0], [2.35, 0.4, 1.35, 1.72]], paint)  # kepala
+			loft(shell, [[0.8, 0.48, 0.6, 0.95], [2.15, 0.34, 0.8, 1.0]], paint)  # rahang
+			for x in [-1.0, 1.0]:
+				ball(shell, Vector3(x * 0.45, 2.0, 1.5), Vector3.ONE * 0.34, white)
+				ball(shell, Vector3(x * 0.52, 2.04, 1.62), Vector3.ONE * 0.16, dark)
+				for k in 4:  # gigi atas dan bawah
+					var z := 1.35 + k * 0.25
+					var wide := 0.46 - k * 0.04
+					tube(shell, Vector3(x * wide, 1.36, z), Vector3(x * wide, 1.12, z), 0.08, white, 0.001)
+					tube(shell, Vector3(x * wide * 0.85, 0.95, z - 0.1), Vector3(x * wide * 0.85, 1.17, z - 0.1), 0.07, white, 0.001)
+				for z in [1.15, -1.1]:
+					arch(shell, x * 1.05, z, 0.58, 0.72, 0.14, paint)
+			var spikes := mat(Color("ff8f00"), 0.2, 0.4)
+			for k in 6:
+				var z := 1.0 - k * 0.5
+				var y := 1.9 if k == 0 else 1.4 - maf(k)
+				tube(shell, Vector3(0, y - 0.1, z), Vector3(0, y + 0.55, z - 0.2), 0.2, spikes, 0.01)
+			tube(shell, Vector3(0, 0.95, -1.6), Vector3(0, 1.5, -2.6), 0.42, paint, 0.03)  # ekor
+			spec = [[1.05, 1.15, 1.0, 1.2], [1.08, -1.1, 1.25, 1.35]]
 	Batch.merge(shell, 0.0)
 	var wheels := []
 	for d in spec:
-		for x in [-1.0, 1.0]:
+		for x in ([0.0] if d[0] == 0.0 else [-1.0, 1.0]):
 			var w := wheel(color.darkened(0.15) if kind != 6 else Color("d32f2f"))
 			w.position = Vector3(x * d[0], 0.55 * d[2], d[1])
 			w.scale = Vector3(d[3], d[2], d[2])

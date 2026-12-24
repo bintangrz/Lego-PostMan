@@ -12,6 +12,14 @@ const LIST = [
 	{"name": "Naga", "type": "Hot rod", "color": "ff6f00", "speed": 28.5, "accel": 16.0, "turn": 1.65, "skill": "SERUDUK", "desc": "Melesat dan menabrak lawan sampai terpelanting"},
 	{"name": "Komet", "type": "Mobil jet", "color": "cfd8dc", "speed": 29.5, "accel": 10.0, "turn": 1.7, "skill": "LOMPAT", "desc": "Melompati oli dan roket sambil ngebut"},
 	{"name": "Kumbang", "type": "Mini bulat", "color": "ec407a", "speed": 25.5, "accel": 18.0, "turn": 2.4, "skill": "BENTENG", "desc": "Kebal semua serangan selama beberapa detik"},
+	{"name": "Merpati", "type": "Mobil pos", "color": "ef6c00", "speed": 27.5, "accel": 15.0, "turn": 2.1, "skill": "LOMPAT", "desc": "Melompati oli dan roket sambil ngebut"},
+	{"name": "Bajaj", "type": "Bajaj roda tiga", "color": "1565c0", "speed": 25.5, "accel": 19.5, "turn": 2.5, "skill": "LOMPAT", "desc": "Melompati oli dan roket sambil ngebut"},
+	{"name": "Angkot", "type": "Angkot", "color": "00acc1", "speed": 27.0, "accel": 14.0, "turn": 2.0, "skill": "BENTENG", "desc": "Kebal semua serangan selama beberapa detik"},
+	{"name": "Patroli", "type": "Mobil polisi", "color": "eceff1", "speed": 29.0, "accel": 14.0, "turn": 2.0, "skill": "PETIR", "desc": "Menyambar pembalap di depanmu"},
+	{"name": "Damkar", "type": "Pemadam kebakaran", "color": "c62828", "speed": 27.0, "accel": 11.5, "turn": 1.75, "skill": "SERUDUK", "desc": "Melesat dan menabrak lawan sampai terpelanting"},
+	{"name": "Juragan", "type": "Traktor", "color": "2e7d32", "speed": 26.5, "accel": 13.0, "turn": 2.0, "skill": "BENTENG", "desc": "Kebal semua serangan selama beberapa detik"},
+	{"name": "Alien", "type": "Piring terbang", "color": "4db6ac", "speed": 28.0, "accel": 17.0, "turn": 2.2, "skill": "PETIR", "desc": "Menyambar pembalap di depanmu"},
+	{"name": "Rex", "type": "Mobil dino", "color": "7cb342", "speed": 28.5, "accel": 12.5, "turn": 1.85, "skill": "SERUDUK", "desc": "Melesat dan menabrak lawan sampai terpelanting"},
 ]
 const SKILL_WAIT = 14.0
 const Model = preload("res://carmodel.gd")
