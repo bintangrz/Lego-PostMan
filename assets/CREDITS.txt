@@ -1,0 +1,3 @@
+Model 3D pihak ketiga, lisensi CC0 (bebas dipakai):
+- assets/kenney: Kenney, https://github.com/KenneyNL/Starter-Kit-Racing
+- assets/kaykit: KayKit City Builder Bits, Kay Lousberg, https://github.com/KayKit-Game-Assets/KayKit-City-Builder-Bits-1.0

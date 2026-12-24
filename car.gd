@@ -6,10 +6,14 @@ const Lego = preload("res://lego.gd")
 const LIST = [
 	{"name": "Banteng", "color": "d32f2f", "trim": "ffca28", "speed": 27.0, "accel": 14.0, "turn": 1.9, "skill": "SERUDUK", "desc": "Melesat dan menabrak lawan sampai terpelanting"},
 	{"name": "Kancil", "color": "43a047", "trim": "fafafa", "speed": 26.0, "accel": 19.0, "turn": 2.3, "skill": "LOMPAT", "desc": "Melompati oli dan roket sambil ngebut"},
-	{"name": "Badak", "color": "546e7a", "trim": "ff7043", "speed": 28.5, "accel": 11.0, "turn": 1.75, "skill": "BENTENG", "desc": "Kebal semua serangan selama beberapa detik"},
-	{"name": "Elang", "color": "1e88e5", "trim": "fafafa", "speed": 27.5, "accel": 14.0, "turn": 2.05, "skill": "PETIR", "desc": "Menyambar pembalap di depanmu"},
+	{"name": "Badak", "color": "f9a825", "trim": "ff7043", "speed": 28.5, "accel": 11.0, "turn": 1.75, "skill": "BENTENG", "desc": "Kebal semua serangan selama beberapa detik"},
+	{"name": "Elang", "color": "8e24aa", "trim": "fafafa", "speed": 27.5, "accel": 14.0, "turn": 2.05, "skill": "PETIR", "desc": "Menyambar pembalap di depanmu"},
 ]
 const SKILL_WAIT = 14.0
+const MODELS = [
+	preload("res://assets/kenney/vehicle-truck-red.glb"), preload("res://assets/kenney/vehicle-truck-green.glb"),
+	preload("res://assets/kenney/vehicle-truck-yellow.glb"), preload("res://assets/kenney/vehicle-truck-purple.glb"),
+]
 
 var index := 0       # urutan di balapan
 var kind := 0
@@ -38,47 +42,18 @@ var flame: Node3D
 var smoke: CPUParticles3D
 var sparks: CPUParticles3D
 var fancy := true
+var dust: CPUParticles3D
+var dusty := false
 
 func setup(k: int) -> void:
 	kind = k
 	var d = LIST[k]
-	var c := Color(d["color"])
-	var t := Color(d["trim"])
 	body = Node3D.new()
 	add_child(body)
-	var paint := Lego.metal(c, false, 0.28)
-	paint.metallic = 0.25
-	Lego.brick_m(body, Vector3(0, 0.6, 0), Vector3(1.7, 0.45, 3.0), paint, true)
-	for x in [-0.95, 0.95]:
-		Lego.brick_m(body, Vector3(x, 0.62, 0), Vector3(0.3, 0.3, 1.1), paint)
-		for z in [-0.95, 0.95]:  # spatbor
-			Lego.brick_m(body, Vector3(x, 0.98, z), Vector3(0.5, 0.14, 0.95), paint)
-	Lego.brick(body, Vector3(0, 0.34, 0), Vector3(1.5, 0.14, 3.1), Color("263238"), false)
-	Lego.brick(body, Vector3(0, 1.3, 0.25), Vector3(1.1, 0.4, 0.06), Color("b3e5fc"), false).rotation.x = -0.4
-	Lego.brick(body, Vector3(0, 0.88, 0.95), Vector3(0.28, 0.05, 1.3), t, false)
-	for x in [-0.55, 0.55]:
-		Lego.cyl(body, Vector3(x * 0.8, 0.55, -1.62), 0.16, 0.35, Color("b0bec5"), false, Vector3(PI / 2, 0, 0))
-		Lego.brick(body, Vector3(x, 0.72, -1.52), Vector3(0.35, 0.18, 0.05), Color("ff1744"), false, true)
-	Lego.brick(body, Vector3(0, 0.95, 0.95), Vector3(1.3, 0.3, 0.9), c.lightened(0.1), false)
-	Lego.brick(body, Vector3(0, 0.62, 1.65), Vector3(1.9, 0.2, 0.4), t, false)
-	Lego.brick(body, Vector3(0, 1.45, -1.35), Vector3(1.9, 0.15, 0.55), t, false)
-	for x in [-0.6, 0.6]:
-		Lego.brick(body, Vector3(x, 1.1, -1.35), Vector3(0.15, 0.6, 0.3), c, false)
-		Lego.brick(body, Vector3(x * 0.9, 0.7, 1.52), Vector3(0.3, 0.2, 0.05), Color("fff59d"), false, true)
-	# pengemudi balok
-	Lego.brick(body, Vector3(0, 1.2, -0.35), Vector3(0.7, 0.7, 0.45), t.darkened(0.2), false)
-	Lego.cyl(body, Vector3(0, 1.82, -0.35), 0.3, 0.45, Color("f2c14e"))
-	Lego.cyl(body, Vector3(0, 2.1, -0.35), 0.34, 0.2, c)
-	for x in [-0.11, 0.11]:
-		Lego.brick(body, Vector3(x, 1.86, -0.05), Vector3(0.08, 0.1, 0.03), Color.BLACK, false)
-	for x in [-0.95, 0.95]:
-		for z in [-0.95, 0.95]:
-			var w = Node3D.new()
-			w.position = Vector3(x, 0.45, z)
-			body.add_child(w)
-			Lego.cyl(w, Vector3.ZERO, 0.45, 0.4, Color("212121"), false, Vector3(0, 0, PI / 2))
-			Lego.brick(w, Vector3(signf(x) * 0.21, 0, 0), Vector3(0.05, 0.5, 0.14), t, false)
-			wheels.append(w)
+	var model: Node3D = MODELS[k].instantiate()
+	model.scale = Vector3.ONE * 1.25
+	body.add_child(model)
+	wheels = model.find_children("wheel*", "MeshInstance3D", true, false)
 	bubble = Lego.sph(self, Vector3(0, 1.0, 0), 2.2, Color(0.4, 0.8, 1.0))
 	var m = StandardMaterial3D.new()
 	m.albedo_color = Color(0.4, 0.8, 1.0, 0.3)
@@ -92,6 +67,7 @@ func setup(k: int) -> void:
 	flame.visible = false
 	smoke = _particles(Color(0.92, 0.92, 0.92, 0.7), 0.45, 20, 2.0)
 	sparks = _particles(Color("ffb300"), 0.22, 18, 5.0)
+	dust = _particles(Color(0.8, 0.65, 0.45, 0.55), 0.35, 14, 1.6)
 
 func _particles(color: Color, size: float, amount: int, rise: float) -> CPUParticles3D:
 	var p = CPUParticles3D.new()
@@ -201,4 +177,6 @@ func animate(delta: float) -> void:
 	flame.scale.z = 1.0 + randf() * 0.5
 	smoke.emitting = fancy and speed > 10.0 and (drift_charge > 0.1 or spin > 0.0)
 	sparks.emitting = fancy and (boost > 0.0 or drift_charge > 0.8)
+	dust.emitting = fancy and dusty and speed > 14.0 and jump <= 0.0
+	body.rotation.x = -cos(clampf(jump / 1.2, 0.0, 1.0) * PI) * 0.25 if jump > 0.0 else 0.0
 	body.rotation.z = lerpf(body.rotation.z, -lean * 0.09, 1.0 - exp(-8.0 * delta))

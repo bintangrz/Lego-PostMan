@@ -8,18 +8,25 @@ const Lego = preload("res://lego.gd")
 const AudioLib = preload("res://audio.gd")
 const Gfx = preload("res://gfx.gd")
 const Report = preload("res://report.gd")
+const Settings = preload("res://settings.gd")
+const Menu = preload("res://menu.gd")
 
 const PORT = 24567
 const SEATS = 6
-const LAPS = 3
 const ITEMS = ["ROKET", "OLI", "TURBO", "PERISAI"]
 const NAMES = ["Udin", "Siti", "Budi", "Rina", "Joko", "Dewi"]
 
 var state := "menu"     # menu, lobby, race, done
-var my_car := 0         # pilihan mobil
+var laps := 3
+var ai_level := 1
 var track_id := 0
 var me := 0             # urutan mobilku
-var lobby := {}         # id peer -> pilihan mobil (dipegang host)
+var lobby := {}         # id peer -> [mobil, nama] (dipegang host)
+var lobby_names: Array = []
+var menu: Control
+var preview: Node3D
+var paused := false
+var result_wait := 0.0
 var cars: Array = []
 var track: Node3D
 var world: Node3D
@@ -31,21 +38,22 @@ var race_time := 0.0
 var sync_wait := 0.0
 var cam: Camera3D
 var ui: CanvasLayer
-var panel: VBoxContainer
 var hud: Control
 var info: Label
 var big: Label
-var ip_box: LineEdit
 var sfx := {}
 var music: AudioStreamPlayer
 var leaving := false
 
 func _ready():
+	Settings.load_all()
 	var audio = AudioLib.build(self)
 	sfx = audio["sfx"]
 	music = audio["music"]
+	AudioLib._effect(self, sfx, "klik", [[0.0, 0.06, 660, 880]])
+	apply_audio()
 	cam = Camera3D.new()
-	cam.fov = 70
+	cam.fov = 60
 	add_child(cam)
 	ui = CanvasLayer.new()
 	add_child(ui)
@@ -54,21 +62,21 @@ func _ready():
 	big.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	big.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	big.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	panel = VBoxContainer.new()
-	panel.add_theme_constant_override("separation", 8)
-	ui.add_child(panel)
+	menu = Menu.new()
+	menu.game = self
+	ui.add_child(menu)
 	multiplayer.connected_to_server.connect(func():
 		state = "lobby"
-		_register.rpc_id(1, my_car)
-		_show_lobby(1))
-	multiplayer.connection_failed.connect(_lost)
-	multiplayer.server_disconnected.connect(_lost)
+		_register.rpc_id(1, Settings.data["mobil"], Settings.data["nama"])
+		menu.lobby())
+	multiplayer.connection_failed.connect(leave)
+	multiplayer.server_disconnected.connect(leave)
 	multiplayer.peer_disconnected.connect(_left)
-	_load_world(0)
-	_show_menu()
+	_load_world(Settings.data["sirkuit"])
+	state = "menu"
+	menu.home()
 	Report.mark("menu siap")
 
-# ---------- tampilan ----------
 func _label(pos: Vector2, size: int) -> Label:
 	var l = Label.new()
 	l.position = pos
@@ -79,141 +87,115 @@ func _label(pos: Vector2, size: int) -> Label:
 	ui.add_child(l)
 	return l
 
-func _button(parent: Control, text: String, action: Callable) -> Button:
-	var b = Button.new()
-	b.text = text
-	b.custom_minimum_size = Vector2(560, 58)
-	b.add_theme_font_size_override("font_size", 23)
-	b.pressed.connect(action)
-	parent.add_child(b)
-	return b
+func apply_audio():
+	music.volume_db = -8.0 if Settings.data["musik"] else -80.0
 
-func _clear_panel():
-	for c in panel.get_children():
-		panel.remove_child(c)
-		c.queue_free()
-	panel.show()
+# ---------- mobil pajangan di menu ----------
+func set_preview(on: bool):
+	if preview:
+		preview.visible = on
+		return
+	if on:
+		_make_preview()
 
-func _center_panel():
-	panel.reset_size()
-	panel.position = (get_viewport().get_visible_rect().size - panel.get_combined_minimum_size()) / 2 + Vector2(0, 30)
+func _make_preview():
+	preview = Car.new()
+	world.add_child(preview)
+	preview.setup(Settings.data["mobil"])
+	preview.place(track, 6.0, 0.0)
+	preview.fancy = false
 
-func _car_text() -> String:
-	var d = Car.LIST[my_car]
-	return "MOBIL: %s  (skill %s)" % [d["name"], d["skill"]]
+func car_changed():
+	if preview:
+		preview.queue_free()
+		preview = null
+	_make_preview()
+	if state == "lobby":
+		if is_host():
+			lobby[1] = [Settings.data["mobil"], Settings.data["nama"]]
+			_tell_lobby()
+		else:
+			_register.rpc_id(1, Settings.data["mobil"], Settings.data["nama"])
 
-func _car_button():
-	var d = _label(Vector2.ZERO, 18)
-	ui.remove_child(d)
-	d.text = Car.LIST[my_car]["desc"]
-	d.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var b = _button(panel, _car_text(), func(): pass)
-	b.pressed.connect(func():
-		my_car = (my_car + 1) % Car.LIST.size()
-		b.text = _car_text()
-		d.text = Car.LIST[my_car]["desc"]
-		if state == "lobby":
-			if multiplayer.is_server():
-				lobby[1] = my_car
-			else:
-				_register.rpc_id(1, my_car))
-	panel.add_child(d)
+func show_track(id: int):
+	_load_world(id)
 
-func _track_button():
-	var b = _button(panel, "SIRKUIT: " + Track.LIST[track_id]["name"], func(): pass)
-	b.pressed.connect(func():
-		track_id = (track_id + 1) % Track.LIST.size()
-		b.text = "SIRKUIT: " + Track.LIST[track_id]["name"]
-		_load_world(track_id))
+func solo_start():
+	paused = false
+	_begin(_roster({1: [Settings.data["mobil"], Settings.data["nama"]]}), Settings.data["sirkuit"], Settings.data["putaran"], Settings.data["level"])
 
-func _show_menu():
-	state = "menu"
-	big.text = ""
-	info.text = "POSTMAN RACING"
-	_clear_panel()
-	_car_button()
-	_track_button()
-	_button(panel, "BALAPAN SENDIRI", func(): _begin(_roster({1: my_car}), track_id))
-	_button(panel, "BUAT ROOM (banyak HP)", _host)
-	ip_box = LineEdit.new()
-	ip_box.placeholder_text = "IP HP pembuat room, contoh 192.168.43.1"
-	ip_box.custom_minimum_size.y = 50
-	panel.add_child(ip_box)
-	_button(panel, "GABUNG ROOM", _join)
-	var g = _button(panel, Gfx.label(), func(): pass)
-	g.pressed.connect(func(): g.text = Gfx.cycle(self))
-	var r = _button(panel, "SALIN LAPORAN CRASH", func(): pass)
-	r.pressed.connect(func():
-		DisplayServer.clipboard_set(Report.text())
-		r.text = "TERSALIN, tempel di chat")
-	_center_panel()
+func host_start():
+	_begin.rpc(_roster(lobby), Settings.data["sirkuit"], Settings.data["putaran"], Settings.data["level"])
 
-func _show_lobby(count: int):
-	_clear_panel()
-	_car_button()
-	if multiplayer.is_server():
-		var ips = Array(IP.get_local_addresses()).filter(func(a): return a.begins_with("192.168.") or a.begins_with("10.") or a.begins_with("172."))
-		info.text = "ROOM DIBUKA  IP: " + ", ".join(ips)
-		_track_button()
-		_button(panel, "MULAI BALAPAN (%d HP)" % count, _host_start).name = "mulai"
+func again():
+	if is_online():
+		_to_lobby.rpc()
 	else:
-		info.text = "Terhubung. Tunggu pembuat room menekan MULAI."
-	_button(panel, "KELUAR ROOM", _lost)
-	_center_panel()
+		_to_menu()
+		menu.tracks()
+
+func resume():
+	paused = false
+	menu.hide()
 
 # ---------- multiplayer ----------
-func _online() -> bool:
+func is_online() -> bool:
 	return multiplayer.multiplayer_peer is ENetMultiplayerPeer
 
-func _is_host() -> bool:
-	return not _online() or multiplayer.is_server()
+func is_host() -> bool:
+	return not is_online() or multiplayer.is_server()
 
-func _host():
+func host():
 	var peer = ENetMultiplayerPeer.new()
 	if peer.create_server(PORT, SEATS - 1) != OK:
 		info.text = "Gagal membuat room"
 		return
 	multiplayer.multiplayer_peer = peer
-	lobby = {1: my_car}
+	lobby = {1: [Settings.data["mobil"], Settings.data["nama"]]}
+	lobby_names = [Settings.data["nama"]]
+	info.text = ""
 	state = "lobby"
-	_show_lobby(1)
+	menu.lobby()
 
-func _join():
+func join(address: String):
 	var peer = ENetMultiplayerPeer.new()
-	if peer.create_client(ip_box.text.strip_edges(), PORT) != OK:
+	if peer.create_client(address.strip_edges(), PORT) != OK:
 		info.text = "IP salah"
 		return
 	multiplayer.multiplayer_peer = peer
 	info.text = "Menghubungkan..."
 
 # Ditunda satu frame: mengganti peer di tengah sinyal jaringan bisa force close
-func _lost():
+func leave():
 	if leaving:
 		return
 	leaving = true
-	_do_lost.call_deferred()
+	_do_leave.call_deferred()
 
-func _do_lost():
+func _do_leave():
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	get_tree().reload_current_scene()
 
 func _left(id: int):
-	if not _is_host():
+	if not is_host():
 		return
 	lobby.erase(id)
 	for c in cars:
 		if c.owner_id == id:  # mobilnya diteruskan komputer
 			c.owner_id = 0
 	if state == "lobby":
-		_update_count()
+		_tell_lobby()
 
-func _update_count():
-	var b = panel.get_node_or_null("mulai")
-	if b:
-		b.text = "MULAI BALAPAN (%d HP)" % lobby.size()
+func _tell_lobby():
+	_lobby_names.rpc(lobby.values().map(func(v): return v[1]))
+
+@rpc("authority", "call_local", "reliable")
+func _lobby_names(names: Array):
+	lobby_names = names
+	menu.update_lobby(names)
 
 @rpc("any_peer", "reliable")
-func _register(kind: int):
+func _register(kind: int, nama: String):
 	if not multiplayer.is_server():
 		return
 	var id = multiplayer.get_remote_sender_id()
@@ -221,25 +203,23 @@ func _register(kind: int):
 		if not lobby.has(id):
 			multiplayer.multiplayer_peer.disconnect_peer(id)
 		return
-	lobby[id] = clampi(kind, 0, Car.LIST.size() - 1)
-	_update_count()
+	lobby[id] = [clampi(kind, 0, Car.LIST.size() - 1), nama.left(12)]
+	_tell_lobby()
 
 func _roster(players: Dictionary) -> Array:
 	var list = []
 	for id in players:
-		list.append({"id": id, "kind": players[id], "name": NAMES[list.size()]})
+		list.append({"id": id, "kind": players[id][0], "name": players[id][1]})
 	while list.size() < SEATS:
 		list.append({"id": 0, "kind": list.size() % Car.LIST.size(), "name": NAMES[list.size()]})
 	return list
-
-func _host_start():
-	_begin.rpc(_roster(lobby), track_id)
 
 # ---------- persiapan balapan ----------
 func _load_world(id: int):
 	if world:
 		remove_child(world)
 		world.queue_free()
+	preview = null
 	cars = []
 	boxes = []
 	oils = []
@@ -252,11 +232,16 @@ func _load_world(id: int):
 	Gfx.apply(self)
 
 @rpc("authority", "call_local", "reliable")
-func _begin(roster: Array, id: int):
+func _begin(roster: Array, id: int, lap_count: int, level: int):
 	Report.mark("balapan mulai, sirkuit %d" % id)
+	laps = lap_count
+	ai_level = level
+	paused = false
+	result_wait = 0.0
+	info.text = ""
 	track_id = id
 	_load_world(id)
-	var my_id = multiplayer.get_unique_id() if _online() else 1
+	var my_id = multiplayer.get_unique_id() if is_online() else 1
 	for i in roster.size():
 		var r = roster[i]
 		var c = Car.new()
@@ -270,14 +255,15 @@ func _begin(roster: Array, id: int):
 		c.place(track, track.size() - 3.0 - (i / 2) * 2.0, -3.0 if i % 2 == 0 else 3.0)
 		if r["id"] == my_id:
 			me = i
-			c.label = "KAMU"
 		cars.append(c)
+	for c in cars:
+		c.dusty = id != 3
 	for k in [0.18, 0.43, 0.68, 0.9]:
 		for side in [-4.0, 0.0, 4.0]:
 			var p: Vector2 = track.at(track.size() * k, side)
 			var node = Lego.brick(world, Vector3(p.x, 1.1, p.y), Vector3(1.2, 1.2, 1.2), Color("ffca28"), true, true)
 			boxes.append({"node": node, "pos": p, "wait": 0.0})
-	panel.hide()
+	menu.hide()
 	if hud:
 		ui.remove_child(hud)
 		hud.queue_free()
@@ -295,10 +281,15 @@ func _begin(roster: Array, id: int):
 
 # ---------- skill & item ----------
 func _pressed(n: String):
+	if n == "JEDA":
+		if state == "race":
+			paused = true
+			menu.pause_page()
+		return
 	if state != "race" or countdown > 0.0:
 		return
 	if n == "SKILL" or n == "ITEM":
-		if _is_host():
+		if is_host():
 			_use(me, n)
 		else:
 			_ask.rpc_id(1, n)
@@ -331,7 +322,7 @@ func _use(i: int, what: String):
 		_send(_item, [i, item, target])
 
 func _send(f: Callable, args: Array):
-	if _online():
+	if is_online():
 		f.rpc.callv(args)
 	else:
 		f.callv(args)
@@ -411,7 +402,7 @@ func _finish(i: int, time: float):
 	cars[i].finish_time = time
 	if i == me:
 		_play("menang")
-		_show_result.call_deferred()
+		result_wait = 2.0
 
 # ---------- sinkronisasi posisi ----------
 @rpc("any_peer", "unreliable_ordered")
@@ -433,10 +424,16 @@ func _car_state(i: int, p: Vector2, yaw: float, speed: float, progress: float):
 # ---------- jalannya balapan ----------
 func _physics_process(delta: float):
 	if state == "menu" or state == "lobby":
-		var t = Time.get_ticks_msec() / 9000.0
-		cam.position = Vector3(20 + sin(t) * 70, 45, -40 + cos(t) * 70)
-		cam.look_at(Vector3(10, 0, -45))
+		_menu_camera(delta)
 		return
+	if paused and not is_online():
+		return
+	if result_wait > 0.0:
+		result_wait -= delta
+		if result_wait <= 0.0:
+			_show_result()
+	if state == "done":
+		menu.set_results(_rows())
 	if countdown > 0.0:
 		var before = ceili(countdown)
 		countdown -= delta
@@ -448,24 +445,31 @@ func _physics_process(delta: float):
 	var running = countdown <= 0.0
 	for c in cars:
 		var mine = c.index == me
-		var local = mine or (c.owner_id == 0 and _is_host())
+		var local = mine or (c.owner_id == 0 and is_host())
 		c.tick(delta)
 		if local and running:
 			if mine and c.finish_time <= 0.0:
-				var steer = hud.stick + Input.get_axis("ui_left", "ui_right")
-				c.drive(delta, track, steer, hud.held.get("REM", false), hud.held.get("DRIFT", false))
+				var steer = hud.stick * [0.75, 1.0, 1.35][Settings.data["peka"]] + Input.get_axis("ui_left", "ui_right")
+				var halt = paused
+				c.drive(delta, track, steer, halt or hud.held.get("REM", false), hud.held.get("DRIFT", false))
 			else:
 				_autopilot(c, delta)
 			c.track_progress(track)
+			for r in track.ramps:
+				if c.jump <= 0.0 and c.speed > 12.0 and c.pos.distance_to(r) < 3.0:
+					c.jump = 0.9
+					c.boost = maxf(c.boost, 0.5)
+					if mine:
+						_play("lompat")
 		elif not local and running:
 			c.pos += c.forward() * c.speed * delta  # tebakan di antara paket jaringan
 		c.animate(delta)
 	if running:
 		_bump()
-		if _is_host():
+		if is_host():
 			_host_rules(delta)
 		_move_things(delta)
-	if _online():
+	if is_online():
 		sync_wait -= delta
 		if sync_wait <= 0.0:
 			sync_wait = 0.05
@@ -481,7 +485,7 @@ func _autopilot(c, delta: float):
 	var want = atan2(aim.x - c.pos.x, aim.y - c.pos.y)
 	var steer = clampf(-angle_difference(c.yaw, want) * 2.5, -1.0, 1.0)
 	# komputer: sedikit lebih lambat, menyusul kalau tertinggal
-	var scale = 0.9 + c.index * 0.008 + clampf((cars[me].progress - c.progress) * 0.002, -0.05, 0.08)
+	var scale = [0.82, 0.91, 0.99][ai_level] + c.index * 0.008 + clampf((cars[me].progress - c.progress) * 0.002, -0.05, 0.08)
 	c.drive(delta, track, steer, false, false, scale)
 
 func _bump():
@@ -509,7 +513,7 @@ func _host_rules(delta: float):
 				_use(c.index, "ITEM")
 			if c.skill_cd <= 0.0 and randf() < delta * 0.25:
 				_use(c.index, "SKILL")
-		if c.finish_time <= 0.0 and c.progress >= track.size() * LAPS:
+		if c.finish_time <= 0.0 and c.progress >= track.size() * laps:
 			_send(_finish, [c.index, race_time])
 	for o in oils.duplicate():
 		for c in cars:
@@ -548,7 +552,7 @@ func _move_things(delta: float):
 		for c in cars:
 			if c.index != r["owner"] and c.pos.distance_to(p) < 2.4:
 				gone = true
-				if _is_host():
+				if is_host():
 					_hit(c.index)
 		if gone:
 			_burst(r["node"].position)
@@ -567,6 +571,7 @@ func _burst(at: Vector3):
 func _snap_camera():
 	var c = cars[me]
 	var f = c.forward()
+	cam.h_offset = 0.0
 	cam.position = Vector3(c.pos.x - f.x * 9.0, 5.5, c.pos.y - f.y * 9.0)
 	cam.look_at(Vector3(c.pos.x + f.x * 5.0, 1.0, c.pos.y + f.y * 5.0))
 
@@ -590,57 +595,63 @@ func _order() -> Array:
 
 func _hud():
 	var c = cars[me]
-	var lap = clampi(int(c.progress / track.size()) + 1, 1, LAPS)
-	info.text = "POSISI %d/%d    PUTARAN %d/%d    %02d:%02d" % [_order().find(c) + 1, cars.size(), lap, LAPS, int(race_time) / 60, int(race_time) % 60]
+	var lap = clampi(int(c.progress / track.size()) + 1, 1, laps)
+	info.text = "POSISI %d/%d    PUTARAN %d/%d    %02d:%02d" % [_order().find(c) + 1, cars.size(), lap, laps, int(race_time) / 60, int(race_time) % 60]
 	hud.map.dots = cars.map(func(o): return [o.pos, Color(Car.LIST[o.kind]["color"]), o.index == me])
 	hud.map.queue_redraw()
 	hud.set_text("ITEM", c.item if c.item != "" else "ITEM")
 	hud.set_text("SKILL", Car.LIST[c.kind]["skill"] if c.skill_cd <= 0.0 else "%d dtk" % ceili(c.skill_cd))
 
+func _rows() -> Array:
+	var lines = []
+	var list = _order()
+	for k in list.size():
+		var c = list[k]
+		lines.append("%d. %s%s  (%s)  %s" % [k + 1, c.label, "  ◄ KAMU" if c.index == me else "", Car.LIST[c.kind]["name"], "%.1f dtk" % c.finish_time if c.finish_time > 0.0 else "..."])
+	return lines
+
 func _show_result():
 	state = "done"
+	paused = false
 	hud.hide()
-	_clear_panel()
-	var table = _label(Vector2.ZERO, 26)
-	ui.remove_child(table)
-	table.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	panel.add_child(table)
-	var timer = Timer.new()
-	timer.wait_time = 0.5
-	timer.autostart = true
-	table.add_child(timer)
-	var fill = func():
-		var lines = ["HASIL BALAPAN"]
-		var list = _order()
-		for k in list.size():
-			var c = list[k]
-			lines.append("%d. %s (%s)  %s" % [k + 1, c.label, Car.LIST[c.kind]["name"], "%.1f dtk" % c.finish_time if c.finish_time > 0.0 else "..."])
-		table.text = "\n".join(lines)
-	timer.timeout.connect(fill)
-	fill.call()
-	if _is_host():
-		_button(panel, "BALAP LAGI / GANTI SIRKUIT", func():
-			if _online():
-				_to_lobby.rpc()
-			else:
-				_to_menu())
-	_button(panel, "KELUAR", _lost)
-	_center_panel()
+	menu.results(_rows())
+
+func _menu_camera(delta: float):
+	var t = Time.get_ticks_msec() / 1000.0
+	cam.h_offset = 0.0
+	if preview and preview.visible:
+		preview.yaw += delta * 0.6
+		preview.show_now()
+		var at = preview.position
+		var centered = menu.screen in ["help", "settings"]
+		cam.fov = 50
+		cam.position = at + Vector3(0, 3.0, 8.5)
+		cam.look_at(at + Vector3(0, 0.8, 0))
+		cam.h_offset = 0.0 if centered else -2.4
+	else:
+		cam.fov = 70
+		cam.position = Vector3(20 + sin(t / 9.0) * 70, 45, -40 + cos(t / 9.0) * 70)
+		cam.look_at(Vector3(10, 0, -45))
 
 func _to_menu():
-	_load_world(track_id)
-	hud.hide()
-	_show_menu()
+	_load_world(Settings.data["sirkuit"])
+	if hud:
+		hud.hide()
+	info.text = ""
+	big.text = ""
+	state = "menu"
+	menu.home()
 
-# semua HP kembali ke lobi tanpa konek ulang
+# semua HP kembali ke ruang tunggu tanpa konek ulang
 @rpc("authority", "call_local", "reliable")
 func _to_lobby():
-	_load_world(track_id)
+	_load_world(Settings.data["sirkuit"])
 	hud.hide()
+	info.text = ""
 	big.text = ""
 	state = "lobby"
-	_show_lobby(lobby.size())
+	menu.lobby()
 
 func _play(n: String):
-	if sfx.has(n):
+	if sfx.has(n) and Settings.data["suara"]:
 		sfx[n].play()

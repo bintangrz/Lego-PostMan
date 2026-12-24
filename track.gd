@@ -4,6 +4,19 @@ extends Node3D
 const Lego = preload("res://lego.gd")
 const Batch = preload("res://batch.gd")
 
+const FOREST = preload("res://assets/kenney/decoration-forest.glb")
+const TENTS = preload("res://assets/kenney/decoration-tents.glb")
+const LAMP = preload("res://assets/kaykit/streetlight.gltf")
+const BUSH = preload("res://assets/kaykit/bush.gltf")
+const TOWER = preload("res://assets/kaykit/watertower.gltf")
+const BUILDINGS = [
+	preload("res://assets/kaykit/building_A.gltf"), preload("res://assets/kaykit/building_B.gltf"),
+	preload("res://assets/kaykit/building_C.gltf"), preload("res://assets/kaykit/building_D.gltf"),
+	preload("res://assets/kaykit/building_E.gltf"), preload("res://assets/kaykit/building_F.gltf"),
+	preload("res://assets/kaykit/building_G.gltf"), preload("res://assets/kaykit/building_H.gltf"),
+]
+const RAMPS_AT = [0.3, 0.76]
+
 const HALF = 7.0    # setengah lebar aspal
 const WALL = 11.0   # batas terluar (di luar aspal mobil melambat)
 const STEP = 3.0
@@ -35,6 +48,8 @@ func build(idx: int) -> void:
 	_road(deco)
 	_scenery(deco, index)
 	_extras(deco)
+	_landscape(deco)
+	_ramps()
 	Batch.merge(deco)
 
 func _sample(raw: Array) -> void:
@@ -385,3 +400,78 @@ func _light_pool(p: Vector2) -> void:
 	add_child(mi)
 
 var _pool: StandardMaterial3D
+
+var ramps := []  # posisi papan lompat
+
+func _model(scene: PackedScene, at: Vector2, scale_to: float, yaw: float, y := 0.0) -> void:
+	var node: Node3D = scene.instantiate()
+	node.position = Vector3(at.x, y, at.y)
+	node.rotation.y = yaw
+	node.scale = Vector3.ONE * scale_to
+	add_child(node)
+
+func _landscape(deco: Node3D) -> void:
+	var rng = RandomNumberGenerator.new()
+	rng.seed = 900 + index
+	var placed: Array = []
+	var want: int = [14, 10, 46, 70][index]
+	for k in 1500:
+		if placed.size() >= want:
+			break
+		var p := Vector2(rng.randf_range(-110, 130), rng.randf_range(-138, 34))
+		var size := rng.randf_range(1.0, 1.5)
+		var radius: float = 5.5 * size if index != 3 else 6.0
+		if index == 0 and p.y < -92.0:
+			continue
+		if not _free_spot(p, WALL + radius + 1.0):
+			continue
+		if placed.any(func(q): return q.distance_to(p) < radius * 1.5):
+			continue
+		placed.append(p)
+		var turn := rng.randi() % 4 * PI / 2
+		match index:
+			0, 1:
+				_model(TENTS if placed.size() % 4 == 0 else FOREST, p, size, turn, 0.02)
+			2:
+				_model(TENTS if placed.size() % 14 == 0 else FOREST, p, size * 1.15, turn, 0.02)
+			3:
+				_model(BUILDINGS[rng.randi() % BUILDINGS.size()], p, rng.randf_range(4.0, 6.5), turn)
+	for i in range(0, points.size(), 5):
+		for side in [-1.0, 1.0]:
+			var p: Vector2 = points[i] + normals[i] * side * (WALL + 2.6 + rng.randf() * 2.0)
+			if _free_spot(p, WALL + 1.6):
+				if index == 3 and i % 10 == 0:
+					_model(LAMP, p, 6.0, atan2(-normals[i].x * side, -normals[i].y * side))
+				elif index != 1:
+					_model(BUSH, p, rng.randf_range(2.5, 4.5), rng.randf() * TAU)
+	for k in 3:
+		var p := Vector2(-95.0 + k * 100.0, 34.0)
+		if _free_spot(p, WALL + 5.0):
+			_model(TOWER, p, 6.0, 0.0)
+	# perbukitan jauh mengelilingi arena
+	var tint: Color = [Color("6fae5a"), Color("b9813f"), Color("2f6b3a"), Color("151c3a")][index]
+	for k in 26:
+		var a := TAU * k / 26.0
+		var at := Vector3(10 + cos(a) * 215.0, 0, -55 + sin(a) * 185.0)
+		if index == 0 and at.z < -100.0:
+			continue
+		var h := rng.randf_range(18.0, 48.0)
+		var hill = Lego.cyl(self, at + Vector3(0, h / 2 - 1, 0), 1.0, h, tint.lightened(rng.randf() * 0.12), false, Vector3.ZERO, h * (0.3 if index == 1 else 0.12), h * 1.25, 8)
+		hill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func _ramps() -> void:
+	ramps.clear()
+	for k in RAMPS_AT:
+		var i := int(points.size() * k)
+		var t := tangent(i)
+		var p: Vector2 = points[i]
+		ramps.append(p)
+		var holder = Node3D.new()
+		holder.position = Vector3(p.x, 0, p.y)
+		holder.rotation.y = atan2(t.x, t.y)
+		add_child(holder)
+		var plank = Lego.brick(holder, Vector3(0, 0.35, 0), Vector3(7.0, 0.3, 3.6), Color("8d5524"), false)
+		plank.rotation.x = -0.2
+		for x in [-2.4, 0.0, 2.4]:
+			var stripe = Lego.brick(holder, Vector3(x, 0.53, 0), Vector3(0.6, 0.06, 3.2), Color("ffca28"), false, true)
+			stripe.rotation.x = -0.2

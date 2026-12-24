@@ -85,6 +85,13 @@ func _ready():
 	map.position = Vector2(view.x - 240, 12)
 	map.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(map)
+	var pause = Button.new()
+	pause.text = "II"
+	pause.position = Vector2(view.x / 2 - 30, 12)
+	pause.size = Vector2(60, 52)
+	pause.add_theme_font_size_override("font_size", 24)
+	pause.pressed.connect(func(): pressed.emit("JEDA"))
+	add_child(pause)
 	for d in [["SKILL", "triangle", Color("66bb6a"), Vector2(230, 340)], ["ITEM", "circle", Color("ef5350"), Vector2(130, 225)],
 			["DRIFT", "square", Color("f06292"), Vector2(330, 225)], ["REM", "cross", Color("42a5f5"), Vector2(230, 130)]]:
 		var b = Btn.new()
