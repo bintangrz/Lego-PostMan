@@ -6,6 +6,7 @@ extends Node3D
 const Lego = preload("res://lego.gd")
 const WorldScript = preload("res://world.gd")
 const AudioLib = preload("res://audio.gd")
+const Gfx = preload("res://gfx.gd")
 const PORT = 24567
 
 var world
@@ -122,6 +123,8 @@ func _ready():
 	_spawn_enemies()
 	_setup_camera()
 	_setup_ui()
+	_setup_extras()
+	Gfx.apply(self)
 	multiplayer.peer_connected.connect(func(_id):
 		if multiplayer.is_server():
 			_start(0))
@@ -130,8 +133,31 @@ func _ready():
 	multiplayer.server_disconnected.connect(_quit_game)
 	multiplayer.peer_disconnected.connect(func(_id): _quit_game())
 
+# Tombol level cerita dan setting grafik (menu utama + jeda)
+func _setup_extras():
+	var story = _corner_button(menu_root, "LEVEL CERITA:\nMAKAM RAJA OMBAK", Vector2(20, 20))
+	story.pressed.connect(func():
+		multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
+		get_tree().change_scene_to_file("res://tomb.tscn"))
+	var g1 = _corner_button(menu_root, Gfx.label(), Vector2(20, 120))
+	var g2 = _corner_button(pause_list, Gfx.label(), Vector2.ZERO)
+	for g in [g1, g2]:
+		g.pressed.connect(func():
+			var t = Gfx.cycle(self)
+			g1.text = t
+			g2.text = t)
+
+func _corner_button(parent: Control, text: String, pos: Vector2) -> Button:
+	var b = Button.new()
+	b.text = text
+	b.position = pos
+	b.custom_minimum_size = Vector2(280, 76)
+	b.add_theme_font_size_override("font_size", 20)
+	parent.add_child(b)
+	return b
+
 func _quit_game():
-	multiplayer.multiplayer_peer = null
+	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	get_tree().reload_current_scene()
 
 func _setup_audio():
