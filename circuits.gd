@@ -188,7 +188,8 @@ static func build_circuit(parent: Node3D, circuit_id: int) -> Dictionary:
 	sun.light_color = d["sun_color"]
 	sun.light_energy = d["sun_energy"]
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 110.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_max_distance = 90.0
 	root.add_child(sun)
 
 	# Tanah luas ringan dengan shader prosedural
