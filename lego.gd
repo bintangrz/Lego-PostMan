@@ -512,7 +512,7 @@ static func minifig(parent: Node3D, style := "explorer", colors := {}) -> Dictio
 	return {
 		"root": rig, "body": body, "head": head, "legs": legs, "arms": arms, "cape": cape,
 		"style": style, "base_scale": Vector3.ONE, "phase": 0.0, "walk": 0.0, "air": 0.0,
-		"punch": 0.0, "hit": 0.0, "hold": 0.0, "was_air": false, "land": 0.0
+		"punch": 0.0, "kick": 0.0, "hit": 0.0, "hold": 0.0, "guard": 0.0, "was_air": false, "land": 0.0
 	}
 
 static func _head(h: Node3D, style: String, skin: Color, hat_c: Color, torso_c: Color, jacket_c: Color) -> void:
@@ -616,8 +616,11 @@ static func _head(h: Node3D, style: String, skin: Color, hat_c: Color, torso_c: 
 		brick(h, Vector3(0, 0.26, 0.3), Vector3(0.08, 0.1, 0.05), skin.darkened(0.08), false)
 
 # =====================================================================
-# ANIMASI PROSEDURAL HALUS (idle, jalan, lompat, pukul, kena, jubah)
+# ANIMASI PROSEDURAL HALUS (idle, jalan, lompat, pukul, tendang, kena, jubah)
 # =====================================================================
+const PUNCH_DUR := 0.28
+const KICK_DUR := 0.46
+
 static func _damp(current: float, target: float, speed: float, delta: float) -> float:
 	return lerpf(current, target, clampf(1.0 - exp(-speed * delta), 0.0, 1.0))
 
@@ -631,11 +634,11 @@ static func animate(fig: Dictionary, delta: float, state: Dictionary) -> void:
 	var arms: Array = fig["arms"]
 	var cape = fig.get("cape")
 	var base_scale: Vector3 = fig["base_scale"]
+	var style: String = str(fig.get("style", "explorer"))
 
 	var walk_t := clampf(float(state.get("walk", 0.0)), 0.0, 1.0)
 	var air_t := 1.0 if bool(state.get("air", false)) else 0.0
-	var punch_t := clampf(float(state.get("punch", 0.0)) / 0.25, 0.0, 1.0)
-	var hit_t := clampf(float(state.get("hit", 0.0)) / 0.25, 0.0, 1.0)
+	var guard_t := clampf(float(state.get("guard", 0.0)), 0.0, 1.0)
 	var hold_t := clampf(float(state.get("hold", 0.0)), 0.0, 1.0)
 	var was_air: bool = fig["was_air"]
 	if was_air and air_t < 0.5:
@@ -644,16 +647,49 @@ static func animate(fig: Dictionary, delta: float, state: Dictionary) -> void:
 	fig["land"] = maxf(float(fig["land"]) - delta, 0.0)
 	var land_t := clampf(float(fig["land"]) / 0.24, 0.0, 1.0)
 
+	# --- Aksi pukul: tarik singkat lalu dorong lurus, tarik kembali ---
+	var punch_dur := maxf(float(state.get("punch_dur", PUNCH_DUR)), 0.05)
+	var punch_rem := clampf(float(state.get("punch", 0.0)), 0.0, punch_dur)
+	var pp := 1.0 - punch_rem / punch_dur
+	var strike := 0.0
+	var wind := 0.0
+	if punch_rem > 0.0:
+		strike = smoothstep(0.0, 0.24, pp) * (1.0 - smoothstep(0.5, 1.0, pp))
+		wind = smoothstep(0.0, 0.08, pp) * (1.0 - smoothstep(0.08, 0.24, pp))
+	var double_arm := style == "mummy"
+	var side_p := 1.0 if float(state.get("side", 1.0)) >= 0.0 else -1.0
+	if double_arm:
+		side_p = 0.0
+
+	# --- Aksi tendang: angkat kaki lalu hentakkan ke depan ---
+	var kick_dur := maxf(float(state.get("kick_dur", KICK_DUR)), 0.05)
+	var kick_rem := clampf(float(state.get("kick", 0.0)), 0.0, kick_dur)
+	var kp := 1.0 - kick_rem / kick_dur
+	var chamber := 0.0
+	var extend := 0.0
+	if kick_rem > 0.0:
+		chamber = smoothstep(0.0, 0.16, kp) * (1.0 - smoothstep(0.64, 1.0, kp))
+		extend = smoothstep(0.09, 0.28, kp) * (1.0 - smoothstep(0.5, 1.0, kp))
+	var side_k := 1.0 if float(state.get("kick_side", state.get("side", 1.0))) >= 0.0 else -1.0
+
+	# --- Reaksi kena pukul ---
+	var hit_dur := 0.3
+	var hit_rem := clampf(float(state.get("hit", 0.0)), 0.0, hit_dur)
+	var hit_e := 0.0
+	if hit_rem > 0.0:
+		hit_e = sin((hit_rem / hit_dur) * PI * 0.5)
+
 	var walk := _damp(float(fig["walk"]), walk_t, 14.0, delta)
 	var air := _damp(float(fig["air"]), air_t, 10.0, delta)
-	var punch := _damp(float(fig["punch"]), punch_t, 26.0, delta)
-	var hit := _damp(float(fig["hit"]), hit_t, 22.0, delta)
+	var guard := _damp(float(fig.get("guard", 0.0)), guard_t, 12.0, delta)
 	var hold := _damp(float(fig["hold"]), hold_t, 14.0, delta)
 	fig["walk"] = walk
 	fig["air"] = air
-	fig["punch"] = punch
-	fig["hit"] = hit
+	fig["guard"] = guard
 	fig["hold"] = hold
+	fig["punch"] = strike
+	fig["kick"] = extend
+	fig["hit"] = hit_e
 
 	var speed := 7.0 + 3.0 * walk
 	fig["phase"] = float(fig["phase"]) + delta * speed * (0.18 + 0.82 * walk)
@@ -661,49 +697,98 @@ static func animate(fig: Dictionary, delta: float, state: Dictionary) -> void:
 	var t := float(state.get("time", 0.0))
 	var swing := sin(ph) * walk
 	var idle := 1.0 - walk
-	var breathe := sin(t * 2.1) * idle + 0.2
+	var calm := idle * (1.0 - guard)
+	var breathe := sin(t * 2.1) * calm + 0.2 * (1.0 - guard)
+	var bounce := sin(t * 8.5) * guard * 0.028
 	var vy := float(state.get("vy", 0.0))
 
-	# Badan: condong, memutar, dan bernapas
-	body.position.y = 0.82 + absf(sin(ph)) * 0.06 * walk * (1.0 - air) + breathe * 0.012
-	body.rotation.x = -0.11 * walk - 0.04 * hold - punch * 0.18 + hit * 0.32 + air * (0.12 if vy > 0.0 else -0.06) - land_t * 0.2
-	body.rotation.z = sin(ph) * 0.035 * walk + sin(t * 1.3) * 0.015 * idle
-	body.rotation.y = sin(ph) * 0.11 * walk + punch * 0.42 - hit * 0.25
+	# Badan: condong saat lari & menyerang, melengkung saat kena, memutar saat pukul/tendang
+	body.position = Vector3(
+		0.0,
+		0.82 + absf(sin(ph)) * 0.06 * walk * (1.0 - air) + breathe * 0.012 - guard * 0.045 + bounce - land_t * 0.08 - extend * 0.04,
+		strike * 0.17 - hit_e * 0.16 - extend * 0.16 + guard * 0.02
+	)
+	var body_rx := 0.12 * walk * (1.0 - air) + hold * 0.05 + guard * 0.07 + strike * 0.15 - hit_e * 0.36 - extend * 0.26 + chamber * 0.07 + air * (0.12 if vy > 0.0 else -0.08) - land_t * 0.2
+	var body_ry := -sin(ph) * 0.1 * walk - side_p * 0.44 * strike - side_k * 0.52 * extend + hit_e * 0.24
+	var body_rz := sin(ph) * 0.035 * walk + sin(t * 1.3) * 0.015 * calm - side_p * 0.07 * strike - side_k * 0.08 * extend
+	var body_spd := 40.0 if (strike > 0.02 or extend > 0.02 or hit_e > 0.02) else 16.0
+	body.rotation.x = _damp(body.rotation.x, body_rx, body_spd, delta)
+	body.rotation.y = _damp(body.rotation.y, body_ry, body_spd, delta)
+	body.rotation.z = _damp(body.rotation.z, body_rz, 16.0, delta)
 
-	# Kaki: ayunan melangkah, tuck saat lompat, tekuk saat mendarat
+	# Kaki: langkah berlawanan, tuck lompat, kuda-kuda bertarung, tendangan tinggi
 	var leg_amp := 0.95 * walk
-	var leg_l_t := swing * leg_amp + air * -0.62 + land_t * 0.25 - punch * 0.22
-	var leg_r_t := -swing * leg_amp + air * 0.48 + land_t * 0.25 + punch * 0.12
-	legs[0].rotation.x = _damp(legs[0].rotation.x, leg_l_t, 22.0, delta)
-	legs[1].rotation.x = _damp(legs[1].rotation.x, leg_r_t, 22.0, delta)
-	legs[0].rotation.z = _damp(legs[0].rotation.z, 0.03 * walk, 12.0, delta)
-	legs[1].rotation.z = _damp(legs[1].rotation.z, -0.03 * walk, 12.0, delta)
+	var guard_gait := 1.0 - 0.35 * guard
+	var ll_x := (swing * leg_amp) * guard_gait - air * 0.62 + land_t * 0.25 - guard * 0.2 - strike * 0.05
+	var lr_x := (-swing * leg_amp) * guard_gait + air * 0.48 + land_t * 0.25 + guard * 0.16 + strike * 0.07
+	if extend > 0.001 or chamber > 0.001:
+		var kick_dx := -0.55 * chamber - 1.4 * extend
+		if side_k > 0.0:
+			lr_x = lr_x * (1.0 - extend) + kick_dx
+		else:
+			ll_x = ll_x * (1.0 - extend) + kick_dx
+	var leg_spd := 42.0 if (extend > 0.02 or chamber > 0.02) else 20.0
+	legs[0].rotation.x = _damp(legs[0].rotation.x, ll_x, leg_spd, delta)
+	legs[1].rotation.x = _damp(legs[1].rotation.x, lr_x, leg_spd, delta)
+	var lz0 := 0.03 * walk
+	var lz1 := -0.03 * walk
+	if side_k > 0.0:
+		lz1 += 0.1 * extend
+		lz0 -= 0.07 * extend
+	else:
+		lz0 -= 0.1 * extend
+		lz1 += 0.07 * extend
+	legs[0].rotation.z = _damp(legs[0].rotation.z, lz0, 16.0, delta)
+	legs[1].rotation.z = _damp(legs[1].rotation.z, lz1, 16.0, delta)
 
-	# Lengan: ayunan berlawanan kaki, terangkat saat lompat, pukulan kanan kuat
-	var idle_sway := sin(t * 1.9) * 0.035 * idle
-	var arm_l_x := swing * 0.85 + idle_sway - air * 2.15 + hit * 0.5 + land_t * 0.35
-	var arm_r_x := -swing * 0.85 - idle_sway - air * 2.45 - punch * 2.55 - hold * 1.45 + hit * 0.4 + land_t * 0.35
-	var arm_l_z := -0.16 - air * 0.35 - hit * 0.35 - land_t * 0.15 + sin(t * 1.4) * 0.02 * idle
-	var arm_r_z := 0.16 + air * 0.35 + hit * 0.35 + land_t * 0.15 - punch * 0.12
-	arms[0].rotation.x = _damp(arms[0].rotation.x, arm_l_x, 22.0, delta)
-	arms[1].rotation.x = _damp(arms[1].rotation.x, arm_r_x, 24.0, delta)
-	arms[0].rotation.z = _damp(arms[0].rotation.z, arm_l_z, 16.0, delta)
-	arms[1].rotation.z = _damp(arms[1].rotation.z, arm_r_z, 16.0, delta)
-	arms[0].rotation.y = _damp(arms[0].rotation.y, punch * 0.25, 18.0, delta)
-	arms[1].rotation.y = _damp(arms[1].rotation.y, -punch * 0.25, 18.0, delta)
+	# Lengan: ayun lari, kuda-kuda tinju, pukulan lurus menyilang, tendangan berimbang
+	var idle_sway := sin(t * 1.9) * 0.035 * calm
+	var arm_spd := 42.0 if (strike > 0.02 or extend > 0.02 or hit_e > 0.02) else 18.0
+	for i in 2:
+		var sg := -1.0 if i == 0 else 1.0
+		var ax := 0.0
+		var az := sg * 0.16
+		if i == 0:
+			ax = swing * 0.85 + idle_sway - air * 2.15 + land_t * 0.35
+		else:
+			ax = -swing * 0.85 - idle_sway - air * 2.45 + land_t * 0.35
+		ax = ax * (1.0 - 0.4 * guard) - 0.95 * guard + bounce * 1.4
+		az += sg * 0.1 * guard
+		ax += -0.7 * hit_e
+		az += sg * 0.85 * hit_e
+		if double_arm:
+			ax += 0.38 * wind - 0.82 * strike
+			az = sg * 0.12
+		elif sg == side_p and (strike > 0.0 or wind > 0.0):
+			var blend := 1.0 - clampf(maxf(strike, wind), 0.0, 1.0)
+			ax = ax * blend + 0.42 * wind - 1.68 * strike
+			az = az * (1.0 - strike) + sg * (0.16 - 0.35 * strike)
+		else:
+			ax += -0.55 * strike
+			az += sg * 0.05 * strike
+		if extend > 0.0 or chamber > 0.0:
+			if sg == side_k:
+				ax = ax * (1.0 - extend) + 0.6 * extend
+				az += sg * 0.72 * extend
+			else:
+				ax = ax * (1.0 - extend) - 1.25 * extend
+				az += sg * (0.05 - 0.12 * extend)
+		arms[i].rotation.x = _damp(arms[i].rotation.x, ax, arm_spd, delta)
+		arms[i].rotation.y = _damp(arms[i].rotation.y, 0.0, 18.0, delta)
+		arms[i].rotation.z = _damp(arms[i].rotation.z, az, arm_spd, delta)
 
-	# Kepala: menoleh santai saat diam, menunduk saat lari, mengikuti pukulan
-	head.rotation.x = _damp(head.rotation.x, -0.06 * walk + 0.07 * sin(t * 1.7) * idle + punch * 0.12 - hit * 0.2, 10.0, delta)
-	head.rotation.y = _damp(head.rotation.y, sin(t * 0.7 + 0.5) * 0.28 * idle + sin(ph * 0.5) * 0.08 * walk - punch * 0.28, 8.0, delta)
-	head.rotation.z = _damp(head.rotation.z, sin(t * 1.1 + 1.0) * 0.04 * idle - hit * 0.12, 8.0, delta)
+	# Kepala: menoleh santai, fokus saat bertarung, terhentak saat kena
+	head.rotation.x = _damp(head.rotation.x, 0.05 * walk + 0.07 * sin(t * 1.7) * calm + strike * 0.12 - hit_e * 0.34 - extend * 0.14 + guard * 0.04, 14.0, delta)
+	head.rotation.y = _damp(head.rotation.y, sin(t * 0.7 + 0.5) * 0.24 * calm + sin(ph * 0.5) * 0.06 * walk - side_p * 0.28 * strike + hit_e * 0.3 + side_p * 0.1 * extend, 12.0, delta)
+	head.rotation.z = _damp(head.rotation.z, sin(t * 1.1 + 1.0) * 0.04 * calm - hit_e * 0.14 + side_p * 0.06 * strike, 12.0, delta)
 
-	# Jubah: berkibar mengikuti gerakan & lompatan
+	# Jubah: berkibar mengikuti gerakan, lompatan, dan serangan
 	if cape != null:
-		var cape_t := 0.14 + walk * 0.22 + air * 0.58 + clampf(vy * 0.025, -0.25, 0.28) + sin(ph * 2.0 + t * 3.0) * 0.06 * walk + sin(t * 1.6) * 0.03 * idle
-		cape.rotation.x = _damp(cape.rotation.x, cape_t, 9.0, delta)
-		cape.rotation.z = _damp(cape.rotation.z, sin(ph + 0.7) * 0.12 * walk + sin(t * 1.2) * 0.04 * idle, 8.0, delta)
+		var cape_t := 0.14 + walk * 0.24 + air * 0.58 + clampf(vy * 0.025, -0.25, 0.3) + sin(ph * 2.0 + t * 3.0) * 0.07 * walk + sin(t * 1.6) * 0.03 * calm + strike * 0.28 + extend * 0.5 + hit_e * 0.38
+		cape.rotation.x = _damp(cape.rotation.x, cape_t, 10.0, delta)
+		cape.rotation.z = _damp(cape.rotation.z, sin(ph + 0.7) * 0.12 * walk + sin(t * 1.2) * 0.05 * calm + sin(t * 8.5) * 0.07 * guard + hit_e * 0.3, 9.0, delta)
 
-	# Squash & stretch halus mengikuti kecepatan vertikal dan saat mendarat
-	var stretch := clampf(vy * 0.011, -0.045, 0.075) * air - land_t * 0.11
+	# Squash & stretch halus mengikuti kecepatan vertikal, pendaratan, dan hentakan aksi
+	var stretch := clampf(vy * 0.011, -0.045, 0.075) * air - land_t * 0.11 + strike * 0.02 + extend * 0.035 - hit_e * 0.03
 	var s := Vector3(1.0 - stretch * 0.5, 1.0 + stretch, 1.0 - stretch * 0.5)
 	rig.scale = Vector3(base_scale.x * s.x, base_scale.y * s.y, base_scale.z * s.z)

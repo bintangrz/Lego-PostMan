@@ -7,6 +7,7 @@ static func build(parent: Node) -> Dictionary:
 	var sfx = {}
 	_effect(parent, sfx, "lompat", [[0.0, 0.16, 320, 720]])
 	_effect(parent, sfx, "pukul", [[0.0, 0.08, 200, 80]])
+	_effect(parent, sfx, "tendang", [[0.0, 0.1, 170, 70], [0.07, 0.12, 120, 45]])
 	_effect(parent, sfx, "pecah", [[0.0, 0.1, 420, 60], [0.04, 0.14, 190, 50]])
 	_effect(parent, sfx, "koin", [[0.0, 0.06, 988, 988], [0.06, 0.12, 1319, 1319]])
 	_effect(parent, sfx, "aksi", [[0.0, 0.12, 330, 440], [0.12, 0.2, 440, 660]])

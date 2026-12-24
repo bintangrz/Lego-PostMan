@@ -22,6 +22,7 @@ var playing = false
 var won = false
 var clock = 0.0
 var cooldown = 0.0
+var kick_cd = 0.0
 var act_cd = 0.0
 var cam: Camera3D
 var ui: CanvasLayer
@@ -109,6 +110,10 @@ func _make_actor(index: int) -> CharacterBody3D:
 	fig["root"].scale = fig["base_scale"]
 	p.set_meta("fig", fig)
 	p.set_meta("punch", 0.0)
+	p.set_meta("punch_side", -1.0)
+	p.set_meta("kick", 0.0)
+	p.set_meta("kick_side", -1.0)
+	p.set_meta("hurt", 0.0)
 	p.set_meta("last", p.position)
 	p.set_meta("hp", 3)
 	p.set_meta("invuln", 0.0)
@@ -143,7 +148,11 @@ func _add_enemy(kind: String, pos: Vector3, radius: float, boss: bool):
 	enemies.append({
 		"node": node, "fig": fig,
 		"home": pos, "radius": radius, "kind": kind, "hp": hp, "max_hp": hp,
-		"alive": true, "boss": boss, "respawn": 0.0, "last": pos, "angle": 0.0, "hit": 0.0
+		"alive": true, "boss": boss, "respawn": 0.0, "last": pos, "angle": 0.0, "hit": 0.0,
+		"atk": 0.0, "atk_cd": 0.6 + fmod(pos.x * 0.13 + pos.z * 0.07 + 1.0, 0.9), "atk_dur": 0.5,
+		"atk_kind": "punch", "struck": false, "knock": Vector3.ZERO,
+		"side": -1.0, "strafe": 1.0 if int(absf(pos.x + pos.z)) % 2 == 0 else -1.0,
+		"alt": false, "last_atk": 0.0
 	})
 
 func _setup_camera():
@@ -205,7 +214,7 @@ func _setup_ui():
 	win_lbl = _label("", Vector2(0, 420), Vector2(1280, 170), 34, Color("ffd54f"), HORIZONTAL_ALIGNMENT_CENTER)
 	win_lbl.visible = false
 	guide_lbl = _label("Arahkan ke kuil barat (tuas & jembatan) dan kota timur (menara & bos badut).", Vector2(0, 134), Vector2(1280, 26), 18, Color("b0bec5"), HORIZONTAL_ALIGNMENT_CENTER)
-	keys_lbl = _label("Keyboard: WASD/panah gerak - Spasi lompat - X pukul - Z aksi - C ganti", Vector2(0, 540), Vector2(1280, 30), 18, Color("cfd8dc"), HORIZONTAL_ALIGNMENT_CENTER)
+	keys_lbl = _label("Keyboard: WASD/panah gerak - Spasi lompat - X pukul - V tendang - Z aksi - C ganti", Vector2(0, 540), Vector2(1280, 30), 18, Color("cfd8dc"), HORIZONTAL_ALIGNMENT_CENTER)
 	menu = VBoxContainer.new()
 	menu.position = Vector2(410, 166)
 	ui.add_child(menu)
@@ -240,10 +249,17 @@ func _start(index: int):
 		p.set_meta("hp", 3)
 		p.set_meta("invuln", 0.0)
 		p.set_meta("knock", Vector3.ZERO)
+		p.set_meta("punch", 0.0)
+		p.set_meta("punch_side", -1.0)
+		p.set_meta("kick", 0.0)
+		p.set_meta("kick_side", -1.0)
+		p.set_meta("hurt", 0.0)
 		p.set_meta("last", p.position)
 		p.set_meta("safe", p.position)
-	var names = ["LOMPAT", "PUKUL", "AKSI", "GANTI"]
-	var spots = [Vector2(172, 172), Vector2(352, 172), Vector2(172, 352), Vector2(352, 352)]
+	cooldown = 0.0
+	kick_cd = 0.0
+	var names = ["LOMPAT", "PUKUL", "TENDANG", "AKSI", "GANTI"]
+	var spots = [Vector2(160, 160), Vector2(300, 160), Vector2(440, 160), Vector2(230, 296), Vector2(370, 296)]
 	var vp = get_viewport().get_visible_rect().size
 	for i in names.size():
 		var n = names[i]
@@ -251,17 +267,17 @@ func _start(index: int):
 			continue
 		var l = Label.new()
 		l.text = n
-		l.size = Vector2(140, 140)
+		l.size = Vector2(126, 126)
 		l.position = Vector2(vp.x - spots[i].x, vp.y - spots[i].y)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		l.add_theme_font_size_override("font_size", 26)
+		l.add_theme_font_size_override("font_size", 23 if n == "TENDANG" else 25)
 		l.add_theme_color_override("font_color", Color("fff8e1") if n != "AKSI" else Color("ffe082"))
 		l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.55))
 		l.add_theme_constant_override("outline_size", 5)
 		var style = StyleBoxFlat.new()
 		style.bg_color = Color(0.05, 0.08, 0.12, 0.34)
-		style.set_corner_radius_all(70)
+		style.set_corner_radius_all(63)
 		style.border_color = Color(1.0, 0.9, 0.55, 0.34)
 		style.set_border_width_all(2)
 		l.add_theme_stylebox_override("normal", style)
@@ -306,6 +322,8 @@ func _input(event):
 				_jump()
 			KEY_X, KEY_F:
 				_punch()
+			KEY_V, KEY_B, KEY_K:
+				_kick()
 			KEY_Z, KEY_E, KEY_ENTER:
 				_action()
 			KEY_C, KEY_Q, KEY_TAB:
@@ -321,6 +339,8 @@ func _input(event):
 							_jump()
 						"PUKUL":
 							_punch()
+						"TENDANG":
+							_kick()
 						"GANTI":
 							_switch()
 					return
@@ -360,6 +380,8 @@ func _control_actor(i: int, delta: float):
 	var p = players[i]
 	var move = _move_input()
 	var speed = 7.2 if i == 0 else 7.8
+	var busy = maxf(float(p.get_meta("punch", 0.0)) / Lego.PUNCH_DUR, float(p.get_meta("kick", 0.0)) / Lego.KICK_DUR)
+	speed *= 1.0 - 0.42 * clampf(busy, 0.0, 1.0)
 	var knock = _decay_knock(p, delta)
 	p.velocity.x = move.x * speed + knock.x
 	p.velocity.z = move.y * speed + knock.z
@@ -427,13 +449,57 @@ func _switch():
 	_spawn_burst(p.position + Vector3(0, 1.0, 0), Color("90caf9"), 6)
 	toast("Beralih ke %s" % ("Rojali (cambuk)" if active == 0 else "Kelelawar (batarang)"))
 
+func _facing(p) -> Vector3:
+	var f: Vector3 = p.basis.z
+	f.y = 0.0
+	if f.length() < 0.01:
+		return Vector3(0, 0, 1)
+	return f.normalized()
+
+func _face_nearest(i: int, maxd: float):
+	var p = players[i]
+	var best = maxd
+	var found = false
+	var bp = Vector3.ZERO
+	for e in enemies:
+		if not e["alive"]:
+			continue
+		var ep: Vector3 = e["node"].position
+		var d = Vector2(ep.x - p.position.x, ep.z - p.position.z).length()
+		if d < best and absf(ep.y - p.position.y) < 3.5:
+			best = d
+			bp = ep
+			found = true
+	if found:
+		p.rotation.y = atan2(bp.x - p.position.x, bp.z - p.position.z)
+
 func _punch():
 	if not playing or cooldown > 0.0:
 		return
-	cooldown = 0.32
+	cooldown = 0.3
 	var i = _cur()
-	_swing.rpc(i)
-	_hit_at(players[i].position + Vector3(0, 0.6, 0), 1.75)
+	var p = players[i]
+	_face_nearest(i, 3.4)
+	var side := -float(p.get_meta("punch_side", -1.0))
+	p.set_meta("punch_side", side)
+	_swing.rpc(i, 0, side)
+	var fwd = _facing(p)
+	_hit_at(p.position + fwd * 0.85 + Vector3(0, 0.6, 0), 1.65, 1, 1.0)
+
+func _kick():
+	if not playing or kick_cd > 0.0:
+		return
+	kick_cd = 0.55
+	cooldown = maxf(cooldown, 0.16)
+	var i = _cur()
+	var p = players[i]
+	_face_nearest(i, 3.8)
+	var side := -float(p.get_meta("kick_side", -1.0))
+	p.set_meta("kick_side", side)
+	_swing.rpc(i, 1, side)
+	var fwd = _facing(p)
+	p.set_meta("knock", p.get_meta("knock", Vector3.ZERO) + fwd * 4.2)
+	_hit_at(p.position + fwd * 1.15 + Vector3(0, 0.6, 0), 2.0, 2, 1.6)
 
 func _action():
 	if not playing or act_cd > 0.0:
@@ -462,7 +528,7 @@ func _action():
 	else:
 		_hit_at(p + fwd * 5.5 + Vector3(0, 0.6, 0), 2.0)
 
-func _hit_at(center: Vector3, radius: float):
+func _hit_at(center: Vector3, radius: float, dmg: int = 1, knock_mult: float = 1.0):
 	for bi in world.breakables.size():
 		var b = world.breakables[bi]
 		if b["broken"]:
@@ -477,7 +543,7 @@ func _hit_at(center: Vector3, radius: float):
 		var ep: Vector3 = e["node"].position
 		var rr = radius + (1.0 if e["boss"] else 0.55)
 		if Vector2(ep.x - center.x, ep.z - center.z).length() <= rr and abs(ep.y - center.y) < 3.5:
-			_hit_enemy.rpc(ei, 1)
+			_hit_enemy.rpc(ei, dmg, knock_mult)
 
 # ---------- RPC / aksi dunia ----------
 @rpc("any_peer", "unreliable_ordered")
@@ -488,11 +554,17 @@ func _sync_player(i, pos, angle):
 	players[i].rotation.y = angle
 
 @rpc("any_peer", "call_local", "reliable")
-func _swing(i):
+func _swing(i, kind, side):
 	if i < 0 or i >= players.size():
 		return
-	players[i].set_meta("punch", 0.25)
-	_play("pukul")
+	if int(kind) == 1:
+		players[i].set_meta("kick", Lego.KICK_DUR)
+		players[i].set_meta("kick_side", float(side))
+		_play("tendang")
+	else:
+		players[i].set_meta("punch", Lego.PUNCH_DUR)
+		players[i].set_meta("punch_side", float(side))
+		_play("pukul")
 
 @rpc("any_peer", "call_local", "reliable")
 func _special_fx(i):
@@ -564,15 +636,25 @@ func _take_stud(id):
 	_play("koin")
 
 @rpc("any_peer", "call_local", "reliable")
-func _hit_enemy(i, dmg):
+func _hit_enemy(i, dmg, knock_mult: float = 1.0):
 	if i < 0 or i >= enemies.size():
 		return
 	var e = enemies[i]
 	if not e["alive"]:
 		return
-	e["hp"] -= dmg
-	e["hit"] = 0.25
+	e["hp"] -= int(dmg)
 	var origin: Vector3 = e["node"].position
+	e["hit"] = 0.3
+	var away = Vector3(0, 0, 1)
+	var best = 999.0
+	for pi in 2:
+		var d = players[pi].position.distance_to(origin)
+		if d < best:
+			best = d
+			var diff = origin - players[pi].position
+			diff.y = 0.0
+			if diff.length() > 0.01:
+				away = diff.normalized()
 	var col = Color("eeeeee")
 	if e["kind"] == "clown":
 		col = Color("7b1fa2")
@@ -582,6 +664,9 @@ func _hit_enemy(i, dmg):
 	if e["hp"] <= 0:
 		e["alive"] = false
 		e["node"].visible = false
+		e["atk"] = 0.0
+		e["hit"] = 0.0
+		e["knock"] = Vector3.ZERO
 		if not e["boss"]:
 			e["respawn"] = 20.0
 		_spawn_burst(origin + Vector3(0, 1.0, 0), col, 14 if e["boss"] else 8)
@@ -596,6 +681,14 @@ func _hit_enemy(i, dmg):
 			_spawn_dynamic_stud(origin + Vector3(sin(k * 2.1 + i) * rad, 1.0, cos(k * 2.1 + i) * rad), kind, 30000 + i * 100 + k)
 		if e["boss"]:
 			toast("Si Badut kalah! Ambil Berlian di puncak menara!")
+	else:
+		var power = clampf((4.2 + float(dmg) * 2.6) * float(knock_mult), 4.0, 15.0)
+		if e["boss"]:
+			power *= 0.4
+		e["knock"] = away * power
+		# serangan musuh terhenti sejenak karena terhuyung
+		e["atk"] = 0.0
+		e["atk_cd"] = maxf(float(e["atk_cd"]), 0.35)
 
 @rpc("any_peer", "call_local", "reliable")
 func _hurt(i):
@@ -606,6 +699,9 @@ func _hurt(i):
 		return
 	var hp = p.get_meta("hp", 3) - 1
 	p.set_meta("invuln", 1.2)
+	p.set_meta("hurt", 0.34)
+	p.set_meta("punch", 0.0)
+	p.set_meta("kick", 0.0)
 	var away = Vector3(0, 0, 1)
 	var best = 999.0
 	for e in enemies:
@@ -653,7 +749,7 @@ func _pull_lever():
 	toast("Gerbang kuil terbuka! Masuk dan ambil Idola Emas.")
 
 @rpc("authority", "unreliable_ordered")
-func _sync_enemy(i, pos, angle, alive):
+func _sync_enemy(i, pos, angle, alive, atk = 0.0, atk_dur = 0.5, atk_kind = "punch", side = 1.0):
 	if i < 0 or i >= enemies.size():
 		return
 	var e = enemies[i]
@@ -664,6 +760,10 @@ func _sync_enemy(i, pos, angle, alive):
 	e["node"].position = pos
 	e["angle"] = angle
 	e["node"].rotation.y = angle
+	e["atk"] = float(atk)
+	e["atk_dur"] = float(atk_dur)
+	e["atk_kind"] = str(atk_kind)
+	e["side"] = float(side)
 
 @rpc("any_peer", "call_local", "reliable")
 func _take_artifact(id):
@@ -730,6 +830,7 @@ func _physics_process(delta: float):
 	if not playing:
 		return
 	cooldown -= delta
+	kick_cd -= delta
 	act_cd -= delta
 	if online:
 		_control_actor(me, delta)
@@ -779,12 +880,22 @@ func _animate_actors(delta: float):
 		var w = clamp(Vector2(moved.x, moved.z).length() / max(delta, 0.001) / 6.0, 0.0, 1.0)
 		var local_owner = (not online) or i == me
 		var air = (not p.is_on_floor()) if local_owner else (abs(moved.y) > 0.12)
-		var punch = max(p.get_meta("punch", 0.0) - delta, 0.0)
+		var punch = max(float(p.get_meta("punch", 0.0)) - delta, 0.0)
 		p.set_meta("punch", punch)
-		var invuln = p.get_meta("invuln", 0.0)
+		var kick = max(float(p.get_meta("kick", 0.0)) - delta, 0.0)
+		p.set_meta("kick", kick)
+		var hurt = max(float(p.get_meta("hurt", 0.0)) - delta, 0.0)
+		p.set_meta("hurt", hurt)
+		var guard = 0.0
+		for e in enemies:
+			if e["alive"] and e["node"].position.distance_to(p.position) < 9.0:
+				guard = 1.0
+				break
 		Lego.animate(p.get_meta("fig"), delta, {
-			"time": clock, "walk": w, "air": air, "punch": punch,
-			"hit": 0.2 if invuln > 0.0 else 0.0, "hold": 0.0,
+			"time": clock, "walk": w, "air": air,
+			"punch": punch, "punch_dur": Lego.PUNCH_DUR, "side": float(p.get_meta("punch_side", 1.0)),
+			"kick": kick, "kick_dur": Lego.KICK_DUR, "kick_side": float(p.get_meta("kick_side", 1.0)),
+			"hit": hurt, "hold": 0.0, "guard": guard,
 			"vy": p.velocity.y if local_owner else 0.0
 		})
 
@@ -796,64 +907,151 @@ func _sim_enemies(delta: float):
 		if server:
 			if not e["alive"]:
 				if not e["boss"]:
-					e["respawn"] -= delta
-					if e["respawn"] <= 0.0:
+					e["respawn"] = float(e["respawn"]) - delta
+					if float(e["respawn"]) <= 0.0:
 						e["alive"] = true
 						e["hp"] = e["max_hp"]
+						e["hit"] = 0.0
+						e["atk"] = 0.0
+						e["knock"] = Vector3.ZERO
+						e["struck"] = false
+						e["atk_cd"] = 0.7
+						e["angle"] = 0.0
 						node.visible = true
 						node.position = e["home"]
+						node.rotation.y = 0.0
 						e["last"] = e["home"]
 						if online:
-							_sync_enemy.rpc(i, node.position, e["angle"], true)
+							_sync_enemy.rpc(i, node.position, e["angle"], true, 0.0, 0.5, "punch", e["side"])
 				elif online:
-					_sync_enemy.rpc(i, node.position, e["angle"], false)
+					_sync_enemy.rpc(i, node.position, e["angle"], false, 0.0, 0.5, "punch", e["side"])
 				continue
 			var pos: Vector3 = node.position
 			var home: Vector3 = e["home"]
-			var target = home
-			var best = 12.0 if e["boss"] else 9.0
+			var kind: String = e["kind"]
+			var boss: bool = e["boss"]
+			var reach = 2.05 if boss else (1.5 if kind == "mummy" else 1.45)
+			var speed = 3.5 if boss else (2.9 if kind == "thug" else 1.9)
 			var nearest = -1
+			var best = 13.0 if boss else 9.5
 			for pi in 2:
 				var pp = players[pi].position
 				var d = Vector2(pp.x - pos.x, pp.z - pos.z).length()
 				if d < best and abs(pp.y - pos.y) < 4.0:
 					best = d
 					nearest = pi
-			if nearest >= 0:
-				target = players[nearest].position
+			# pelambatan knockback
+			var kb: Vector3 = e["knock"]
+			kb = Vector3(kb.x * pow(0.04, delta), 0.0, kb.z * pow(0.04, delta))
+			if kb.length() < 0.12:
+				kb = Vector3.ZERO
+			e["knock"] = kb
+			pos += kb * delta
+			e["atk_cd"] = maxf(float(e["atk_cd"]) - delta, 0.0)
+			var atk_left = float(e["atk"])
+			if atk_left > 0.0:
+				var dur = maxf(float(e["atk_dur"]), 0.1)
+				var prog = 1.0 - atk_left / dur
+				# maju sedikit saat menyerang
+				if prog < 0.5:
+					var lunge = (2.6 if boss else 2.0) * (1.0 if prog < 0.38 else clampf((0.5 - prog) / 0.12, 0.0, 1.0))
+					pos += Vector3(sin(float(e["angle"])), 0.0, cos(float(e["angle"]))) * lunge * delta
+				if not bool(e["struck"]) and prog >= 0.42:
+					e["struck"] = true
+					for pi in 2:
+						var pp = players[pi].position
+						if Vector2(pp.x - pos.x, pp.z - pos.z).length() < reach + 0.4 and abs(pp.y - pos.y) < 2.6:
+							_hurt.rpc(pi)
+				atk_left = maxf(atk_left - delta, 0.0)
+				e["atk"] = atk_left
+				if atk_left <= 0.0:
+					e["atk_cd"] = (0.75 if boss else 0.55) + fmod(clock * 0.37 + i * 0.31, 0.35)
 			else:
-				target = home + Vector3(cos(clock * 0.5 + i * 1.7) * e["radius"] * 0.55, 0, sin(clock * 0.4 + i * 1.3) * e["radius"] * 0.55)
-			target.y = 0.0
-			var dir = target - pos
-			dir.y = 0.0
-			var speed = 3.4 if e["boss"] else (2.6 if e["kind"] == "thug" else 2.1)
-			if dir.length() > 0.5:
-				pos += dir.normalized() * speed * delta
-				var off = pos - home
-				off.y = 0.0
-				if off.length() > e["radius"]:
-					pos = home + off.normalized() * e["radius"]
-				e["angle"] = atan2(dir.x, dir.z)
-				node.rotation.y = e["angle"]
+				if nearest >= 0:
+					var pp = players[nearest].position
+					var dir = Vector3(pp.x - pos.x, 0.0, pp.z - pos.z)
+					var d = dir.length()
+					if d > 0.02:
+						dir = dir / d
+						e["angle"] = atan2(dir.x, dir.z)
+					if d > reach * 0.95:
+						# kejar pemain dengan sedikit gerakan zig-zag
+						var side_v = Vector3(dir.z, 0.0, -dir.x)
+						var weave = sin(clock * 2.6 + i * 1.9) * (0.3 if boss else (0.4 if kind == "thug" else 0.1)) * float(e["strafe"])
+						pos += (dir + side_v * weave).normalized() * speed * delta
+					elif float(e["atk_cd"]) <= 0.0:
+						# mulai serangan
+						var atk_kind := "punch"
+						var atk_dur := 0.52
+						if boss:
+							var use_kick = bool(e["alt"])
+							e["alt"] = not use_kick
+							atk_kind = "kick" if use_kick else "punch"
+							atk_dur = 0.66 if use_kick else 0.58
+						elif kind == "mummy":
+							atk_dur = 0.74
+						e["side"] = -float(e["side"])
+						e["atk_kind"] = atk_kind
+						e["atk_dur"] = atk_dur
+						e["atk"] = atk_dur
+						e["struck"] = false
+					else:
+						# mengitari pemain sambil menunggu giliran menyerang
+						var side_v = Vector3(dir.z, 0.0, -dir.x)
+						var orbit_sp = 1.6 if boss else (1.3 if kind == "thug" else 0.25)
+						var radial = Vector3.ZERO
+						if d < reach * 0.55 and d > 0.02:
+							radial = -dir * 1.1
+						pos += (side_v * orbit_sp * float(e["strafe"]) + radial) * delta
+				else:
+					# berpatroli santai di sekitar pos jaga
+					var wander = home + Vector3(cos(clock * 0.45 + i * 1.7) * float(e["radius"]) * 0.7, 0.0, sin(clock * 0.38 + i * 1.3) * float(e["radius"]) * 0.7)
+					var wdir = Vector3(wander.x - pos.x, 0.0, wander.z - pos.z)
+					var wd = wdir.length()
+					if wd > 0.55:
+						wdir = wdir / wd
+						e["angle"] = atan2(wdir.x, wdir.z)
+						pos += wdir * speed * 0.55 * delta
+			# batasi tetap dalam radius jaga
+			var off = Vector3(pos.x - home.x, 0.0, pos.z - home.z)
+			var max_r = float(e["radius"]) + 0.9
+			if off.length() > max_r:
+				off = off.normalized() * max_r
+				pos = Vector3(home.x + off.x, 0.0, home.z + off.z)
 			pos.y = 0.0
 			node.position = pos
-			for pi in 2:
-				var pp = players[pi].position
-				var reach = 1.9 if e["boss"] else 1.35
-				if Vector2(pp.x - pos.x, pp.z - pos.z).length() < reach and abs(pp.y - pos.y) < 2.5:
-					_hurt.rpc(pi)
+			node.rotation.y = e["angle"]
 			if online:
-				_sync_enemy.rpc(i, node.position, e["angle"], true)
+				_sync_enemy.rpc(i, node.position, e["angle"], true, e["atk"], e["atk_dur"], e["atk_kind"], e["side"])
 		if e["alive"]:
+			# animasi untuk server & klien
 			var lastp: Vector3 = e["last"]
 			var mv: Vector3 = node.position - lastp
-			var w = clamp(Vector2(mv.x, mv.z).length() / max(delta, 0.001) / 3.0, 0.0, 1.0)
 			e["last"] = node.position
-			var hit = max(e["hit"] - delta, 0.0)
+			var w = clamp(Vector2(mv.x, mv.z).length() / max(delta, 0.001) / 2.3, 0.0, 1.0)
+			var hit = max(float(e["hit"]) - delta, 0.0)
 			e["hit"] = hit
+			var ag = 0.0
+			for pi in 2:
+				if players[pi].position.distance_to(node.position) < 10.0:
+					ag = 1.0
+					break
+			var punch_st := 0.0
+			var kick_st := 0.0
+			var pdur := 0.25
+			var kdur := 0.42
+			if float(e["atk"]) > 0.0:
+				if str(e["atk_kind"]) == "kick":
+					kick_st = float(e["atk"])
+					kdur = maxf(float(e["atk_dur"]), 0.05)
+				else:
+					punch_st = float(e["atk"])
+					pdur = maxf(float(e["atk_dur"]), 0.05)
 			Lego.animate(e["fig"], delta, {
 				"time": clock + i * 0.7, "walk": w, "air": false,
-				"punch": 0.25 if hit > 0.0 else 0.0, "hit": hit, "hold": 0.0, "vy": 0.0
+				"punch": punch_st, "punch_dur": pdur, "side": float(e["side"]),
+				"kick": kick_st, "kick_dur": kdur, "kick_side": float(e["side"]),
+				"hit": hit, "hold": 0.0, "vy": 0.0, "guard": ag
 			})
 
 func _studs_update(delta: float):
@@ -941,14 +1139,14 @@ func _update_atmosphere():
 	world.sun.light_color = sun_c
 	world.sun.light_energy = lerpf(1.62, 0.62, city) + wild * 0.1
 	world.sun.rotation_degrees = Vector3(lerpf(-48.0, -34.0, city), lerpf(-38.0, 24.0, city), 0.0)
-	world.fill_light.light_color = Color("8fb8ff").lerp(Color("5a4ad8"), city).lerp(Color("7fd6a8"), wild * 0.6)
-	world.fill_light.light_energy = lerpf(0.42, 0.55, city)
-	world.env_res.ambient_light_color = Color("bcd8ff").lerp(Color("6a7ac8"), city).lerp(Color("a8e6c8"), wild * 0.5)
-	world.env_res.ambient_light_energy = lerpf(0.55, 0.52, city)
+	world.fill_light.light_color = Color("8fb8ff").lerp(Color("7a86ff"), city).lerp(Color("7fd6a8"), wild * 0.6)
+	world.fill_light.light_energy = lerpf(0.42, 0.7, city)
+	world.env_res.ambient_light_color = Color("bcd8ff").lerp(Color("7d8be0"), city).lerp(Color("a8e6c8"), wild * 0.5)
+	world.env_res.ambient_light_energy = lerpf(0.55, 0.72, city)
 	world.env_res.fog_light_color = Color("b9d8f2").lerp(Color("131a40"), city).lerp(Color("8fd0b8"), wild * 0.4)
-	world.env_res.fog_density = lerpf(0.0013, 0.0042, city) + wild * 0.0014
-	world.env_res.glow_intensity = lerpf(0.5, 0.95, city)
-	world.env_res.tonemap_exposure = lerpf(1.0, 1.1, city)
+	world.env_res.fog_density = lerpf(0.0013, 0.0032, city) + wild * 0.0014
+	world.env_res.glow_intensity = lerpf(0.5, 0.9, city)
+	world.env_res.tonemap_exposure = lerpf(1.0, 1.16, city)
 	world.env_res.adjustment_saturation = lerpf(1.08, 1.18, city)
 
 func _art_taken(i: int) -> bool:
