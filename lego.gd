@@ -317,10 +317,10 @@ static func minifig(parent: Node3D, style := "explorer", colors := {}) -> Dictio
 	var arms_c := _pick(colors, "arms", torso_c)
 	var skin := _pick(colors, "skin", Color("f2c14e"))
 	var boot_c := Color("3e2723")
-	var jacket_c := Color("6d4c41")
+	var jacket_c := Color("7b4b2a")
 	var belt_c := Color("4e342e")
 	var hand_c := skin
-	var hat_c := Color("5d4037")
+	var hat_c := Color("4e342e")
 	var cape_c := Color("161616")
 
 	if style == "hero":
@@ -400,19 +400,20 @@ static func minifig(parent: Node3D, style := "explorer", colors := {}) -> Dictio
 		for by in [0.5, 0.36, 0.24]:
 			brick(body, Vector3(0, by, 0.267), Vector3(0.05, 0.05, 0.03), Color("6d4c41"), false)
 		brick(body, Vector3(0, 0.11, 0.252), Vector3(0.88, 0.1, 0.05), belt_c, false)
-		brick(body, Vector3(0, 0.11, 0.282), Vector3(0.16, 0.12, 0.035), Color("ffca28"), false, false)
+		brick(body, Vector3(0, 0.11, 0.282), Vector3(0.18, 0.13, 0.04), Color("ffd54f"), false, true)
 		# Selempang tas
-		var strap = brick(body, Vector3(0.02, 0.4, 0.278), Vector3(0.085, 1.0, 0.03), Color("4e342e"), false)
+		var strap = brick(body, Vector3(0.02, 0.4, 0.278), Vector3(0.095, 1.02, 0.035), Color("3e2723"), false)
 		strap.rotation.z = -0.72
-		var strap_b = brick(body, Vector3(0.02, 0.4, -0.246), Vector3(0.085, 1.0, 0.03), Color("4e342e"), false)
+		var strap_b = brick(body, Vector3(0.02, 0.4, -0.246), Vector3(0.095, 1.02, 0.035), Color("3e2723"), false)
 		strap_b.rotation.z = 0.72
-		# Tas di sisi kiri badan
-		brick(body, Vector3(-0.55, 0.18, -0.02), Vector3(0.22, 0.36, 0.46), Color("795548"), false)
-		brick(body, Vector3(-0.56, 0.33, -0.02), Vector3(0.24, 0.14, 0.48), Color("8d6e63"), false)
-		brick(body, Vector3(-0.67, 0.2, -0.02), Vector3(0.035, 0.1, 0.12), Color("ffca28"), false, false)
-		# Cambuk tergulung
-		torus(body, Vector3(0.53, 0.16, 0.04), 0.1, 0.18, Color("4e342e"), false, Vector3(PI * 0.5, 0, 0.1))
-		cyl(body, Vector3(0.53, 0.34, 0.05), 0.045, 0.26, Color("5d4037"), false, Vector3(0, 0, 0.2), -1.0, -1.0, 8)
+		# Tas di sisi kiri badan + gesper kuningan menyala
+		brick(body, Vector3(-0.55, 0.18, -0.02), Vector3(0.24, 0.38, 0.48), Color("6d4c41"), false)
+		brick(body, Vector3(-0.56, 0.33, -0.02), Vector3(0.26, 0.15, 0.5), Color("8d6e63"), false)
+		brick(body, Vector3(-0.68, 0.2, -0.02), Vector3(0.04, 0.11, 0.14), Color("ffd54f"), false, true)
+		# Cambuk tergulung khas Indiana Jones (lebih tegas & ikonik)
+		torus(body, Vector3(0.55, 0.16, 0.04), 0.12, 0.22, Color("5d3a1a"), false, Vector3(PI * 0.5, 0, 0.1))
+		cyl(body, Vector3(0.55, 0.36, 0.05), 0.052, 0.3, Color("3e2723"), false, Vector3(0, 0, 0.2), -1.0, -1.0, 8)
+		cyl(body, Vector3(0.52, 0.48, 0.05), 0.06, 0.06, Color("ffd54f"), true, Vector3(0, 0, 0.2), -1.0, -1.0, 8)
 	elif style == "hero":
 		# Batsuit: dada hitam, emblem kelelawar emas, sabuk utilitas
 		brick(body, Vector3(0, 0.45, 0.244), Vector3(0.66, 0.42, 0.04), Color("212121"), false)
@@ -598,6 +599,9 @@ static func _head(h: Node3D, style: String, skin: Color, hat_c: Color, torso_c: 
 			tail.rotation.z = side * 0.16
 		brick(h, Vector3(0, 0.23, 0.29), Vector3(0.48, 0.06, 0.05), Color("eeeeee"), false)
 		brick(h, Vector3(0, 0.13, 0.292), Vector3(0.14, 0.035, 0.035), dark, false)
+		# Ikat kepala emas Firaun + permata zamrud untuk Mumi
+		cyl(h, Vector3(0, 0.47, 0), 0.318, 0.055, Color("ffb300"), true, Vector3.ZERO, -1.0, -1.0, 20)
+		brick(h, Vector3(0, 0.48, 0.315), Vector3(0.08, 0.08, 0.04), Color("00e676"), true)
 		# Topi/ikat kepala longgar
 		var wrap_top = brick(h, Vector3(0.06, 0.54, 0.0), Vector3(0.72, 0.07, 0.66), Color("e0e0e0"), false)
 		wrap_top.rotation.z = 0.08

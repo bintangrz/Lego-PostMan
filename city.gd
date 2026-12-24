@@ -40,6 +40,47 @@ static func build(w) -> void:
 		var wing = Lego.brick(w, Vector3(54 + sx * 0.72, 14.55, -44.82), Vector3(1.15, 0.32, 0.06), Color("212121"), false)
 		wing.rotation.z = sx * 0.55
 	Lego.brick(w, Vector3(54, 14.02, -44.82), Vector3(0.75, 0.26, 0.06), Color("212121"), false)
+	# Sorotan lampu langit (Bat-Signal Searchlight)
+	var search_beam = MeshInstance3D.new()
+	var scone = CylinderMesh.new()
+	scone.top_radius = 4.2
+	scone.bottom_radius = 0.9
+	scone.height = 28.0
+	scone.radial_segments = 18
+	search_beam.mesh = scone
+	var smat = StandardMaterial3D.new()
+	smat.albedo_color = Color(1.0, 0.93, 0.55, 0.16)
+	smat.emission_enabled = true
+	smat.emission = Color("ffe082")
+	smat.emission_energy_multiplier = 1.4
+	smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	smat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	search_beam.material_override = smat
+	search_beam.position = Vector3(51.0, 27.0, -45.0)
+	search_beam.rotation_degrees = Vector3(0, 0, 14)
+	w.add_child(search_beam)
+
+	# ---------- Jalan Raya Kota Malam: marka kuning, zebra cross, dan trotoar ----------
+	for gz in range(-76, 26, 6):
+		Lego.brick(w, Vector3(37.0, 0.03, float(gz)), Vector3(0.28, 0.04, 2.8), Color("ffca28"), false)
+	# Zebra cross di persimpangan utama & depan alun-alun
+	for cz in [-36.0, -14.0, 12.0]:
+		for s in range(-3, 4):
+			Lego.brick(w, Vector3(37.0 + s * 1.4, 0.032, cz), Vector3(0.78, 0.04, 2.2), Color("eceff1"), false)
+	# Pembatas trotoar kiri & kanan jalan utama
+	for sx in [27.2, 46.8]:
+		Lego.brick(w, Vector3(sx, 0.14, -26.0), Vector3(0.45, 0.28, 108.0), Color("78909c"), false)
+	# Kanopi toko bergaris di fasad KAFE, TOKO, dan ARCADE
+	for aw in [[26.6, -29.0, Color("e53935"), Color("ffffff")], [26.6, 8.0, Color("ff9800"), Color("fff8e1")], [47.4, 8.0, Color("00897b"), Color("e0f2f1")]]:
+		var ax: float = aw[0]
+		var az: float = aw[1]
+		for si in 5:
+			var sc: Color = aw[2] if si % 2 == 0 else aw[3]
+			var slat = Lego.brick(w, Vector3(ax, 3.3, az - 2.4 + si * 1.2), Vector3(1.9, 0.14, 1.15), sc, false)
+			slat.rotation.z = -0.25 if ax < 37.0 else 0.25
+	# Jejak stud emas dari persimpangan Boss -> Gudang & Peti Emas Dermaga
+	for zi in range(-8, 18, 4):
+		w.add_stud(Vector3(44.5 + (zi + 8) * 0.25, 0.55, float(zi)), "gold" if zi % 8 == 0 else "silver")
 
 	# Build spot tangga ke atap menara
 	w.add_build("ramp", Vector3(54, 0, -19.5))
@@ -193,6 +234,10 @@ static func build(w) -> void:
 	Lego.brick(w, Vector3(53.0, 5.4, 26.28), Vector3(12.0, 0.3, 0.2), Color("ffca28"), false, true)
 	w.add_sign("GUDANG", Vector3(53.0, 5.95, 27.05), 0.6, Color("ffe082"), 0.0, false)
 	# Lampu gudang & peti tambahan di dermaga
+	# Lampu dermaga, bollard tambatan & suar tepi laut
+	for bx in range(48, 96, 8):
+		Lego.cyl(w, Vector3(float(bx), 0.38, 39.8), 0.26, 0.72, Color("37474f"), false, Vector3.ZERO, -1.0, -1.0, 10)
+		Lego.cyl(w, Vector3(float(bx), 0.76, 39.8), 0.34, 0.12, Color("ffca28"), true, Vector3.ZERO, -1.0, -1.0, 10)
 	for lp in [Vector3(47.2, 3.6, 26.6), Vector3(58.8, 3.6, 26.6)]:
 		Lego.brick(w, Vector3(lp.x, lp.y, lp.z), Vector3(0.34, 0.5, 0.34), Color("fff3b0"), false, true)
 		w.add_light(Vector3(lp.x, lp.y - 0.2, lp.z + 0.5), Color("ffcc80"), 1.1, 8.0)
