@@ -7,6 +7,7 @@ const Lego = preload("res://lego.gd")
 const WorldScript = preload("res://world.gd")
 const AudioLib = preload("res://audio.gd")
 const Gfx = preload("res://gfx.gd")
+const Batch = preload("res://batch.gd")
 const PORT = 24567
 
 var world
@@ -116,6 +117,7 @@ func _ready():
 	world = WorldScript.new()
 	add_child(world)
 	world.build()
+	Batch.merge(world)
 	_setup_audio()
 	_setup_studs()
 	for i in 2:
@@ -132,13 +134,39 @@ func _ready():
 	multiplayer.connection_failed.connect(_quit_game)
 	multiplayer.server_disconnected.connect(_quit_game)
 	multiplayer.peer_disconnected.connect(func(_id): _quit_game())
+	# Pulang dari makam: koneksi masih hidup, langsung main lagi
+	if _connected():
+		online = true
+		_start.call_deferred(0 if multiplayer.is_server() else 1)
+	elif get_tree().root.has_meta("pulang"):
+		_start.call_deferred(0)
+	if get_tree().root.has_meta("pulang"):
+		get_tree().root.remove_meta("pulang")
+
+func _connected() -> bool:
+	var peer = multiplayer.multiplayer_peer
+	return peer is ENetMultiplayerPeer and peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED \
+		and (not multiplayer.is_server() or not multiplayer.get_peers().is_empty())
+
+# Pindah ke makam bersama-sama, tanpa konek ulang
+@rpc("any_peer", "call_local", "reliable")
+func _go_tomb():
+	get_tree().change_scene_to_file.call_deferred("res://tomb.tscn")
 
 # Tombol level cerita dan setting grafik (menu utama + jeda)
 func _setup_extras():
 	var story = _corner_button(menu_root, "LEVEL CERITA:\nMAKAM RAJA OMBAK", Vector2(20, 20))
 	story.pressed.connect(func():
 		multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
-		get_tree().change_scene_to_file("res://tomb.tscn"))
+		_go_tomb())
+	var go = _corner_button(ctrl_root, "MASUK MAKAM >>", Vector2.ZERO)
+	go.custom_minimum_size = Vector2(230, 56)
+	go.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	go.offset_left = -115
+	go.offset_right = 115
+	go.offset_top = 96
+	go.offset_bottom = 152
+	go.pressed.connect(func(): _go_tomb.rpc())
 	var g1 = _corner_button(menu_root, Gfx.label(), Vector2(20, 120))
 	var g2 = _corner_button(pause_list, Gfx.label(), Vector2.ZERO)
 	for g in [g1, g2]:
@@ -156,7 +184,16 @@ func _corner_button(parent: Control, text: String, pos: Vector2) -> Button:
 	parent.add_child(b)
 	return b
 
+var leaving := false
+
+# Ditunda satu frame: mengganti peer di tengah sinyal jaringan membuat game force close
 func _quit_game():
+	if leaving:
+		return
+	leaving = true
+	_do_quit.call_deferred()
+
+func _do_quit():
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	get_tree().reload_current_scene()
 
@@ -2454,3 +2491,7 @@ func _finish_game():
 	_play("menang")
 	win_lbl.text = "MENANG!\nSTUD: %06d\nPetualangan LEGO PostMan selesai. Jelajahi dunia bebas!" % stud_total
 	win_lbl.visible = true
+	# Cerita berlanjut sendiri ke makam
+	get_tree().create_timer(7.0).timeout.connect(func():
+		if not online or multiplayer.is_server():
+			_go_tomb.rpc())

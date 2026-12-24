@@ -4,7 +4,7 @@ extends Node3D
 const Lego = preload("res://lego.gd")
 const AudioLib = preload("res://audio.gd")
 const Gfx = preload("res://gfx.gd")
-const PORT = 24568  # beda dari dunia bebas
+const Controls = preload("res://controls.gd")
 const WATER_LOW = -0.2
 const DROWN = 1.3
 const RISE = 0.035     # tenggelam setelah +- 42 detik
@@ -34,12 +34,10 @@ var wheels = []
 var flames = []
 var sfx = {}
 var ui: CanvasLayer
-var menu: VBoxContainer
+var pad: Control
+var peer_ready = false
+var hello_t = 0.0
 var info: Label
-var ip_box: LineEdit
-var buttons = {}
-var stick_id = -1
-var stick_start = Vector2.ZERO
 var stick = Vector2.ZERO
 
 func _ready():
@@ -55,16 +53,41 @@ func _ready():
 	cam.rotation_degrees.x = -48
 	_build_ui()
 	Gfx.apply(self)
-	multiplayer.peer_connected.connect(func(_id):
-		if multiplayer.is_server(): _start(0))
-	multiplayer.connected_to_server.connect(func(): _start(1))
-	multiplayer.connection_failed.connect(_leave)
-	multiplayer.server_disconnected.connect(_leave)
-	multiplayer.peer_disconnected.connect(func(_id): _leave())
+	multiplayer.server_disconnected.connect(_lost)
+	multiplayer.peer_disconnected.connect(func(_id): _lost())
+	var peer = multiplayer.multiplayer_peer
+	online = peer is ENetMultiplayerPeer
+	_start((0 if multiplayer.is_server() else 1) if online else 0)
 
-func _leave():
+var leaving = false
+
+# Ditunda satu frame: mengganti peer di tengah sinyal jaringan membuat game force close
+func _lost():
+	if leaving:
+		return
+	leaving = true
+	_do_lost.call_deferred()
+
+func _do_lost():
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	get_tree().change_scene_to_file("res://main.tscn")
+
+# Kedua HP pindah bersama, koneksi tetap hidup
+@rpc("any_peer", "call_local", "reliable")
+func _back():
+	get_tree().root.set_meta("pulang", true)
+	get_tree().change_scene_to_file.call_deferred("res://main.tscn")
+
+@rpc("any_peer", "call_local", "reliable")
+func _restart():
+	get_tree().reload_current_scene.call_deferred()
+
+# Tunggu sampai HP satunya juga selesai memuat level
+@rpc("any_peer", "reliable")
+func _hello(reply):
+	peer_ready = true
+	if reply:
+		_hello.rpc(false)
 
 # Musik makam: dengung rendah dan nada jarang, menggantikan musik dunia bebas
 func _replace_music():
@@ -240,85 +263,39 @@ func _build_ui():
 	info.add_theme_color_override("font_outline_color", Color.BLACK)
 	info.text = "MAKAM RAJA OMBAK"
 	ui.add_child(info)
-	menu = VBoxContainer.new()
-	menu.add_theme_constant_override("separation", 10)
-	ui.add_child(menu)
-	_button(menu, "MAIN SENDIRI", func(): _start(0))
-	_button(menu, "BUAT ROOM (HP 1)", _host)
-	ip_box = LineEdit.new()
-	ip_box.placeholder_text = "IP HP 1, contoh 192.168.43.1"
-	ip_box.custom_minimum_size.y = 56
-	menu.add_child(ip_box)
-	_button(menu, "GABUNG (HP 2)", _join)
-	var g = _button(menu, Gfx.label(), func(): pass)
-	g.pressed.connect(func(): g.text = Gfx.cycle(self))
-	_button(menu, "KEMBALI KE DUNIA BEBAS", _leave)
-	menu.position = (get_viewport().get_visible_rect().size - Vector2(440, 430)) / 2
-
-func _host():
-	var peer = ENetMultiplayerPeer.new()
-	if peer.create_server(PORT, 1) != OK:
-		info.text = "Gagal membuat room"
-		return
-	multiplayer.multiplayer_peer = peer
-	online = true
-	var ips = Array(IP.get_local_addresses()).filter(func(a): return a.begins_with("192.168.") or a.begins_with("10.") or a.begins_with("172."))
-	info.text = "Menunggu HP 2 (buka level ini juga)... IP: " + ", ".join(ips)
-
-func _join():
-	var peer = ENetMultiplayerPeer.new()
-	if peer.create_client(ip_box.text.strip_edges(), PORT) != OK:
-		info.text = "IP salah"
-		return
-	multiplayer.multiplayer_peer = peer
-	online = true
-	info.text = "Menghubungkan..."
 
 func _start(index):
 	me = index
 	playing = true
-	menu.hide()
-	var size = get_viewport().get_visible_rect().size
-	var names = ["LOMPAT", "AKSI", "KELUAR"]
-	if not online: names.insert(2, "GANTI")
-	for n in names:
-		var l = Label.new()
-		l.text = n
-		l.size = Vector2(150, 150) if n != "KELUAR" else Vector2(150, 60)
-		l.position = {"LOMPAT": size - Vector2(180, 180), "AKSI": size - Vector2(350, 180),
-			"GANTI": size - Vector2(180, 350), "KELUAR": Vector2(size.x - 170, 20)}[n]
-		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		l.add_theme_font_size_override("font_size", 26)
-		var style = StyleBoxFlat.new()
-		style.bg_color = Color(0.2, 0.25, 0.35, 0.7)
-		style.set_corner_radius_all(75)
-		l.add_theme_stylebox_override("normal", style)
-		ui.add_child(l)
-		buttons[n] = l
+	pad = Controls.new()
+	pad.online = online
+	ui.add_child(pad)
+	pad.pressed.connect(_pressed)
+	var out = _button(ui, "KELUAR", func(): _back.rpc())
+	out.custom_minimum_size = Vector2(150, 56)
+	out.size = out.custom_minimum_size
+	out.position = Vector2(get_viewport().get_visible_rect().size.x - 170, 20)
+
+func _pressed(n):
+	match n:
+		"LOMPAT": _jump()
+		"AKSI": _action()
+		"GANTI": me = 1 - me
+		"PUKUL": _strike.rpc(me, "punch")
+		"TENDANG": _strike.rpc(me, "kick")
+
+@rpc("any_peer", "call_local", "reliable")
+func _strike(i, kind):
+	players[i].set_meta(kind, Lego.PUNCH_DUR if kind == "punch" else Lego.KICK_DUR)
+	_play("pukul" if kind == "punch" else "tendang")
 
 func _input(event):
-	if not playing: return
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_SPACE: _jump()
-		elif event.keycode == KEY_Z: _action()
-	if event is InputEventScreenTouch:
-		if event.pressed:
-			for n in buttons:
-				if buttons[n].get_global_rect().has_point(event.position):
-					if n == "LOMPAT": _jump()
-					elif n == "AKSI": _action()
-					elif n == "GANTI": me = 1 - me
-					else: _leave()
-					return
-			if event.position.x < get_viewport().get_visible_rect().size.x / 2:
-				stick_id = event.index
-				stick_start = event.position
-		elif event.index == stick_id:
-			stick_id = -1
-			stick = Vector2.ZERO
-	elif event is InputEventScreenDrag and event.index == stick_id:
-		stick = ((event.position - stick_start) / 90.0).limit_length(1.0)
+		var keys = {KEY_SPACE: "LOMPAT", KEY_Z: "AKSI", KEY_C: "GANTI", KEY_X: "PUKUL", KEY_V: "TENDANG"}
+		if keys.has(event.keycode): _pressed(keys[event.keycode])
+	if event is InputEventJoypadButton and event.pressed:
+		var joy = {JOY_BUTTON_A: "LOMPAT", JOY_BUTTON_RIGHT_SHOULDER: "AKSI", JOY_BUTTON_Y: "GANTI", JOY_BUTTON_X: "PUKUL", JOY_BUTTON_B: "TENDANG"}
+		if joy.has(event.button_index): _pressed(joy[event.button_index])
 
 # ---------- aturan ----------
 func _jump():
@@ -399,10 +376,8 @@ func _finish():
 	_play("menang")
 	var box = VBoxContainer.new()
 	ui.add_child(box)
-	_button(box, "MAIN LAGI", func():
-		multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
-		get_tree().reload_current_scene())
-	_button(box, "KEMBALI KE DUNIA BEBAS", _leave)
+	_button(box, "MAIN LAGI", func(): _restart.rpc())
+	_button(box, "KEMBALI KE DUNIA BEBAS", func(): _back.rpc())
 	box.position = (get_viewport().get_visible_rect().size - Vector2(440, 140)) / 2
 
 func _physics_process(delta):
@@ -411,6 +386,14 @@ func _physics_process(delta):
 		for c in f.get_children():
 			if c is OmniLight3D: c.light_energy = 2.0 + sin(clock * 11.0 + f.position.x) * 0.35
 	if not playing: return
+	if online and not peer_ready:
+		info.text = "Menunggu teman masuk makam..."
+		hello_t -= delta
+		if hello_t <= 0.0:
+			hello_t = 0.5
+			_hello.rpc(true)
+		return
+	stick = pad.stick
 	if not done: elapsed += delta
 	else: stick = Vector2.ZERO
 	for i in 2:
@@ -469,7 +452,10 @@ func _animate(delta):
 		p.set_meta("last", p.position)
 		Lego.animate(p.get_meta("fig"), delta, {
 			"walk": Vector2(moved.x, moved.z).length() / max(delta, 0.001) / 6.0,
-			"air": abs(moved.y) > 0.02, "vy": moved.y / max(delta, 0.001), "time": clock})
+			"air": abs(moved.y) > 0.02, "vy": moved.y / max(delta, 0.001), "time": clock,
+			"punch": p.get_meta("punch", 0.0), "kick": p.get_meta("kick", 0.0)})
+		for k in ["punch", "kick"]:
+			p.set_meta(k, max(p.get_meta(k, 0.0) - delta, 0.0))
 
 func _hud():
 	var goal
