@@ -5,6 +5,7 @@ const Lego = preload("res://lego.gd")
 const AudioLib = preload("res://audio.gd")
 const Gfx = preload("res://gfx.gd")
 const Controls = preload("res://controls.gd")
+const Report = preload("res://report.gd")
 const WATER_LOW = -0.2
 const DROWN = 1.3
 const RISE = 0.035     # tenggelam setelah +- 42 detik
@@ -41,18 +42,27 @@ var info: Label
 var stick = Vector2.ZERO
 
 func _ready():
-	set_meta("keep_lights", true)  # obor adalah bagian permainan
+	Report.mark("makam: mulai, grafik %d" % Gfx.level())
+	if Gfx.level() > 0:
+		set_meta("keep_lights", true)  # obor adalah bagian permainan
 	sfx = AudioLib.build(self)["sfx"]
 	_replace_music()
+	Report.mark("makam: suara siap")
 	_build_world()
+	Report.mark("makam: dunia siap")
 	for i in 2:
 		players.append(_actor(i))
 	cam = Camera3D.new()
 	add_child(cam)
 	cam.position = Vector3(0, 11, 18)
 	cam.rotation_degrees.x = -48
+	Report.mark("makam: tokoh siap")
 	_build_ui()
 	Gfx.apply(self)
+	if Gfx.level() == 0:  # Hemat: tanpa lampu dinamis, ruangan diterangkan merata
+		for env in find_children("*", "WorldEnvironment", true, false):
+			env.environment.ambient_light_energy = 1.6
+	Report.mark("makam: siap dimainkan")
 	multiplayer.server_disconnected.connect(_lost)
 	multiplayer.peer_disconnected.connect(func(_id): _lost())
 	var peer = multiplayer.multiplayer_peer
@@ -277,6 +287,7 @@ func _start(index):
 	out.position = Vector2(get_viewport().get_visible_rect().size.x - 170, 20)
 
 func _pressed(n):
+	Report.mark("tombol " + n)
 	match n:
 		"LOMPAT": _jump()
 		"AKSI": _action()
@@ -336,6 +347,7 @@ func _open(door):
 
 @rpc("any_peer", "call_local", "reliable")
 func _enter_room2():
+	Report.mark("_enter_room2")
 	if room == 2: return
 	room = 2
 	for i in 2:
@@ -346,6 +358,7 @@ func _enter_room2():
 
 @rpc("authority", "call_local", "reliable")
 func _drown():
+	Report.mark("_drown")
 	water_y = WATER_LOW
 	progress = 0.0
 	for i in 2:
@@ -355,6 +368,7 @@ func _drown():
 
 @rpc("authority", "call_local", "reliable")
 func _solve():
+	Report.mark("_solve")
 	solved = true
 	_open(door2)
 	_play("artifact")

@@ -8,6 +8,7 @@ const WorldScript = preload("res://world.gd")
 const AudioLib = preload("res://audio.gd")
 const Gfx = preload("res://gfx.gd")
 const Batch = preload("res://batch.gd")
+const Report = preload("res://report.gd")
 const PORT = 24567
 
 var world
@@ -151,6 +152,7 @@ func _connected() -> bool:
 # Pindah ke makam bersama-sama, tanpa konek ulang
 @rpc("any_peer", "call_local", "reliable")
 func _go_tomb():
+	Report.mark("pindah ke makam")
 	get_tree().change_scene_to_file.call_deferred("res://tomb.tscn")
 
 # Tombol level cerita dan setting grafik (menu utama + jeda)
@@ -169,6 +171,10 @@ func _setup_extras():
 	go.pressed.connect(func(): _go_tomb.rpc())
 	var g1 = _corner_button(menu_root, Gfx.label(), Vector2(20, 120))
 	var g2 = _corner_button(pause_list, Gfx.label(), Vector2.ZERO)
+	var lap = _corner_button(menu_root, "SALIN LAPORAN CRASH", Vector2(20, 220))
+	lap.pressed.connect(func():
+		DisplayServer.clipboard_set(Report.text())
+		lap.text = "TERSALIN, tempel di chat")
 	for g in [g1, g2]:
 		g.pressed.connect(func():
 			var t = Gfx.cycle(self)
