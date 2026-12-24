@@ -158,9 +158,10 @@ func garage() -> void:
 	var n = _text(h, d["name"], 34, Color(d["color"]).lightened(0.25))
 	n.custom_minimum_size.x = 210
 	_button(h, ">", func(): _car(1))
-	_stat("Kecepatan", d["speed"], 24.0, 29.0)
+	_text(box, d["type"], 17, Color("4fc3f7"))
+	_stat("Kecepatan", d["speed"], 24.0, 30.0)
 	_stat("Akselerasi", d["accel"], 6.0, 20.0)
-	_stat("Belok", d["turn"], 1.4, 2.4)
+	_stat("Belok", d["turn"], 1.4, 2.5)
 	_text(box, "SKILL: " + d["skill"], 24, GOLD)
 	var desc = _text(box, d["desc"], 17)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -294,9 +295,10 @@ func settings_page() -> void:
 func help_page() -> void:
 	_page("help", "CARA MAIN", 620, true)
 	var lines = [
-		"Gas otomatis. Belok dengan stick di kiri.",
-		"DRIFT: tahan saat belok; dilepas setelah agak lama = dorongan.",
-		"REM: pelankan mobil di tikungan tajam.",
+		"Stick kiri hanya untuk belok kanan dan kiri.",
+		"GAS: tahan untuk melaju. MUNDUR: berjalan ke belakang.",
+		"DRIFT: tahan saat belok (ikut nge-gas); dilepas setelah agak lama = dorongan.",
+		"REM: berhenti cepat sebelum tikungan tajam.",
 		"SKILL: jurus khas mobil, terisi ulang tiap 14 detik.",
 		"ITEM: ambil kotak kuning, lalu tekan untuk dipakai.",
 		"ROKET kejar lawan, OLI bikin selip, TURBO ngebut, PERISAI kebal.",
@@ -373,7 +375,7 @@ func records() -> void:
 	for i in Track.LIST.size():
 		var parts = []
 		for n in [1, 3, 5]:
-			var t = Settings.data["rekor"].get("%d-%d" % [i, n], 0.0)
+			var t = Settings.data["rekor"].get("v2-%d-%d" % [i, n], 0.0)
 			parts.append("%dx: %s" % [n, "-" if t == 0.0 else "%.1f dtk" % t])
 		_text(box, "%s\n%s" % [Track.LIST[i]["name"], "    ".join(parts)], 19)
 	_button(box, "KEMBALI", home, true)

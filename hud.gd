@@ -18,6 +18,8 @@ class Ring extends Control:
 		var c = size / 2
 		draw_circle(c, 100, Color(0.05, 0.07, 0.12, 0.55))
 		draw_arc(c, 100, 0, TAU, 48, Color(1, 1, 1, 0.35), 3.0)
+		for side in [-1.0, 1.0]:  # panah kiri kanan
+			draw_colored_polygon(PackedVector2Array([c + Vector2(side * 92, 0), c + Vector2(side * 66, -18), c + Vector2(side * 66, 18)]), Color(1, 1, 1, 0.6))
 		draw_circle(c + offset, 42, Color(0.2, 0.26, 0.38, 0.95))
 		draw_arc(c + offset, 42, 0, TAU, 32, Color("ffd54f"), 3.0)
 
@@ -66,6 +68,8 @@ class Btn extends Control:
 				draw_arc(g, 18, 0, TAU, 32, col, 6.0)
 			"square":
 				draw_rect(Rect2(g - Vector2(17, 17), Vector2(34, 34)), col, false, 6.0)
+			"down":
+				draw_polyline(PackedVector2Array([g + Vector2(0, 18), g + Vector2(20, -15), g + Vector2(-20, -15), g + Vector2(0, 18)]), col, 6.0)
 			"triangle":
 				draw_polyline(PackedVector2Array([g + Vector2(0, -20), g + Vector2(20, 15), g + Vector2(-20, 15), g + Vector2(0, -20)]), col, 6.0)
 		var font = get_theme_default_font()
@@ -92,13 +96,15 @@ func _ready():
 	pause.add_theme_font_size_override("font_size", 24)
 	pause.pressed.connect(func(): pressed.emit("JEDA"))
 	add_child(pause)
-	for d in [["SKILL", "triangle", Color("66bb6a"), Vector2(230, 340)], ["ITEM", "circle", Color("ef5350"), Vector2(130, 225)],
-			["DRIFT", "square", Color("f06292"), Vector2(330, 225)], ["REM", "cross", Color("42a5f5"), Vector2(230, 130)]]:
+	# nama, lambang, warna, jarak dari pojok kanan bawah, ukuran
+	for d in [["GAS", "triangle", Color("66bb6a"), Vector2(175, 185), 148], ["REM", "square", Color("ef5350"), Vector2(312, 150), 116],
+			["MUNDUR", "down", Color("42a5f5"), Vector2(445, 150), 116], ["DRIFT", "circle", Color("f06292"), Vector2(290, 285), 108],
+			["ITEM", "square", Color("ffca28"), Vector2(150, 310), 108], ["SKILL", "cross", Color("b388ff"), Vector2(150, 430), 108]]:
 		var b = Btn.new()
 		b.glyph = d[1]
 		b.col = d[2]
 		b.text = d[0]
-		b.size = Vector2(108, 108)
+		b.size = Vector2(d[4], d[4])
 		b.position = view - d[3]
 		b.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(b)
@@ -117,7 +123,7 @@ func _press(n: String, down: bool):
 		pressed.emit(n)
 
 func _move(p: Vector2):
-	var d = (p - stick_start).limit_length(70.0)
+	var d = Vector2(clampf(p.x - stick_start.x, -70.0, 70.0), 0)  # hanya kiri-kanan
 	stick = d.x / 70.0
 	knob.offset = d
 	knob.queue_redraw()
@@ -146,7 +152,16 @@ func _input(event):
 				_move(Vector2.ZERO)
 	elif event is InputEventScreenDrag and event.index == stick_touch:
 		_move(event.position)
+	elif event is InputEventScreenDrag and touches.has(event.index):
+		# geser jempol antar pedal tanpa diangkat
+		var old: String = touches[event.index]
+		for n in ["GAS", "REM", "MUNDUR"]:
+			if n != old and old in ["GAS", "REM", "MUNDUR"] and buttons[n].get_global_rect().has_point(event.position):
+				_press(old, false)
+				touches[event.index] = n
+				_press(n, true)
+				break
 	elif event is InputEventKey and not event.echo:
-		var keys = {KEY_C: "SKILL", KEY_X: "ITEM", KEY_Z: "DRIFT", KEY_DOWN: "REM"}
+		var keys = {KEY_C: "SKILL", KEY_X: "ITEM", KEY_Z: "DRIFT", KEY_DOWN: "REM", KEY_UP: "GAS", KEY_S: "MUNDUR"}
 		if keys.has(event.keycode):
 			_press(keys[event.keycode], event.pressed)

@@ -15,7 +15,7 @@ const BUILDINGS = [
 	preload("res://assets/kaykit/building_E.gltf"), preload("res://assets/kaykit/building_F.gltf"),
 	preload("res://assets/kaykit/building_G.gltf"), preload("res://assets/kaykit/building_H.gltf"),
 ]
-const RAMPS_AT = [0.3, 0.76]
+const RAMPS_AT = [0.12, 0.31, 0.55, 0.78]
 
 const HALF = 7.0    # setengah lebar aspal
 const WALL = 11.0   # batas terluar (di luar aspal mobil melambat)
@@ -23,19 +23,20 @@ const STEP = 3.0
 
 const LIST = [
 	{"name": "Pantai & Pelabuhan", "ground": "d2b06a", "road": "5d6168", "curb": "e53935", "sky": "8fd3ff", "light": 1.0,
-		"points": [[0, 0], [60, 0], [92, -22], [88, -62], [52, -72], [30, -48], [0, -60], [-42, -78], [-72, -50], [-60, -10]]},
+		"points": [[0,0],[70,0],[125,-8],[150,-45],[132,-82],[92,-78],[70,-48],[36,-42],[24,-76],[48,-108],[96,-118],[140,-130],[146,-175],[108,-200],[62,-176],[24,-154],[-14,-176],[-30,-208],[-76,-204],[-98,-168],[-70,-138],[-42,-112],[-58,-80],[-104,-88],[-134,-62],[-122,-22],[-84,-2],[-44,0]]},
 	{"name": "Gurun Piramida", "ground": "d9a55b", "road": "8d6e4f", "curb": "fff3e0", "sky": "ffd9a0", "light": 1.05,
-		"points": [[0, 0], [70, 0], [100, -30], [78, -58], [40, -40], [8, -64], [30, -98], [-10, -112], [-58, -90], [-70, -40], [-46, -6]]},
+		"points": [[0,0],[80,0],[140,-4],[172,-34],[164,-74],[122,-80],[76,-66],[54,-92],[80,-118],[134,-118],[176,-134],[178,-184],[140,-206],[108,-178],[70,-160],[42,-184],[50,-226],[18,-252],[-28,-238],[-30,-196],[-4,-160],[-12,-122],[-50,-114],[-72,-148],[-72,-200],[-108,-222],[-144,-194],[-134,-150],[-108,-114],[-134,-82],[-142,-34],[-108,-4],[-54,0]]},
 	{"name": "Hutan Kuil", "ground": "3f7d3a", "road": "8d8168", "curb": "ffca28", "sky": "a5d6c8", "light": 0.85,
-		"points": [[0, 0], [44, 0], [62, -30], [36, -52], [64, -82], [34, -106], [-6, -80], [-46, -104], [-76, -70], [-46, -42], [-70, -12]]},
+		"points": [[0,0],[52,0],[88,-18],[84,-56],[48,-62],[32,-92],[58,-116],[102,-106],[136,-126],[128,-166],[88,-174],[70,-208],[30,-222],[6,-194],[20,-160],[-6,-132],[-42,-146],[-44,-188],[-76,-216],[-118,-202],[-118,-162],[-88,-134],[-96,-100],[-136,-90],[-148,-48],[-118,-20],[-86,-44],[-54,-62],[-34,-36],[-30,-6]]},
 	{"name": "Kota Malam", "ground": "20242e", "road": "3a3f4b", "curb": "29b6f6", "sky": "0b1030", "light": 0.35,
-		"points": [[0, 0], [80, 0], [96, -18], [96, -70], [76, -86], [36, -86], [28, -60], [-6, -56], [-20, -96], [-64, -96], [-76, -74], [-72, -16], [-52, 0]]},
+		"points": [[0,0],[70,0],[130,0],[154,-24],[154,-70],[130,-90],[86,-90],[70,-112],[86,-136],[140,-136],[164,-160],[158,-204],[126,-216],[52,-216],[30,-196],[30,-150],[8,-130],[-24,-140],[-30,-196],[-52,-216],[-104,-216],[-124,-194],[-118,-158],[-84,-140],[-70,-112],[-84,-90],[-130,-84],[-148,-60],[-146,-22],[-120,0],[-60,0]]},
 ]
 
 var points := PackedVector2Array()
 var normals := PackedVector2Array()
 var info := {}
 var index := 0
+var area := Rect2()     # batas lintasan
 
 func build(idx: int) -> void:
 	index = idx
@@ -50,7 +51,7 @@ func build(idx: int) -> void:
 	_extras(deco)
 	_landscape(deco)
 	_ramps()
-	Batch.merge(deco)
+	Batch.merge(deco, Batch.CHUNK, 240.0)
 
 func _sample(raw: Array) -> void:
 	var c := []
@@ -69,6 +70,9 @@ func _sample(raw: Array) -> void:
 	for p in dense:
 		if p.distance_to(points[-1]) >= STEP:
 			points.append(p)
+	area = Rect2(points[0], Vector2.ZERO)
+	for p in points:
+		area = area.expand(p)
 	normals.clear()
 	for i in points.size():
 		var t := tangent(i)
@@ -85,8 +89,14 @@ func nearest(pos: Vector2, around: int = -1) -> int:
 	var best := 0
 	var dist := INF
 	var n := points.size()
-	var span := range(n) if around < 0 else range(around - 6, around + 7)
-	for k in span:
+	if around < 0:  # cari kasar dulu, lalu teliti
+		for i in range(0, n, 4):
+			var d := pos.distance_squared_to(points[i])
+			if d < dist:
+				dist = d
+				best = i
+		around = best
+	for k in range(around - 6, around + 7):
 		var i := posmod(k, n)
 		var d := pos.distance_squared_to(points[i])
 		if d < dist:
@@ -165,13 +175,24 @@ func _speckle(a: Color, b: Color, freq: float) -> StandardMaterial3D:
 	return m
 
 func _ground(deco: Node3D, idx: int) -> void:
-	var g = Lego.brick(deco, Vector3(5, -0.55, -50), Vector3(280, 1, 230), Color(info["ground"]), false)
+	var c := area.get_center()
+	var g = Lego.brick(deco, Vector3(c.x, -0.55, c.y), Vector3(area.size.x + 240, 1, area.size.y + 240), Color(info["ground"]), false)
 	g.material_override = _speckle(Color(info["ground"]), Color(LOOK[idx]["g2"]), 0.03)
+	g.set_meta("base", true)
 	if idx == 0:  # laut di sisi utara, buih di tepi pantai
-		var sea = Lego.brick(deco, Vector3(5, -0.02, -175), Vector3(280, 0.1, 160), Color("1e88e5"), false)
+		var shore := area.position.y - 34.0
+		var sea = Lego.brick(deco, Vector3(c.x, -0.02, shore - 100.0), Vector3(area.size.x + 260, 0.1, 200), Color("1e88e5"), false)
 		sea.material_override = _speckle(Color("1976d2"), Color("4fc3f7"), 0.06)
-		for k in 70:
-			Lego.brick(deco, Vector3(-135 + k * 4.0, 0.06, -95.0 - sin(k * 0.7) * 1.2), Vector3(3.2, 0.05, 0.9), Color("ffffff"), false)
+		sea.set_meta("base", true)
+		for k in int((area.size.x + 200) / 4.0):
+			Lego.brick(deco, Vector3(area.position.x - 100 + k * 4.0, 0.06, shore - sin(k * 0.7) * 1.2), Vector3(3.2, 0.05, 0.9), Color("ffffff"), false)
+
+func _random_spot(rng: RandomNumberGenerator, margin: float) -> Vector2:
+	var r := area.grow(margin)
+	var p := Vector2(rng.randf_range(r.position.x, r.end.x), rng.randf_range(r.position.y, r.end.y))
+	if index == 0:  # jangan di laut
+		p.y = maxf(p.y, area.position.y - 28.0)
+	return p
 
 func _strip(st: SurfaceTool, i: int, from_side: float, to_side: float, y: float) -> void:
 	var j := (i + 1) % points.size()
@@ -229,9 +250,9 @@ func _scenery(deco: Node3D, index: int) -> void:
 	rng.seed = 100 + index
 	var placed := 0
 	var tries := 0
-	while placed < 90 and tries < 900:
+	while placed < 220 and tries < 2500:
 		tries += 1
-		var p := Vector2(rng.randf_range(-105, 125), rng.randf_range(-135, 28))
+		var p := _random_spot(rng, 40.0)
 		if points[nearest(p)].distance_to(p) < WALL + 4.5:
 			continue
 		placed += 1
@@ -320,8 +341,9 @@ func _extras(deco: Node3D) -> void:
 		for h in 3:
 			Lego.cyl(deco, Vector3(p.x, 0.25 + h * 0.42, p.y) + Vector3(tangent(i).x, 0, tangent(i).y) * 2.0, 0.6, 0.4, Color("263238") if h != 1 else Color("fafafa"))
 	# awan atau bintang
-	for k in 26:
-		var p := Vector3(rng.randf_range(-170, 180), rng.randf_range(34, 60), rng.randf_range(-210, 100))
+	for k in 50:
+		var spot := _random_spot(rng, 140.0)
+		var p := Vector3(spot.x, rng.randf_range(34, 60), spot.y)
 		if index == 3:
 			for j in 6:
 				_flat(deco, p + Vector3(rng.randf_range(-20, 20), rng.randf_range(-6, 25), rng.randf_range(-20, 20)), Vector3.ONE * 0.45, "ffffff", true)
@@ -330,33 +352,36 @@ func _extras(deco: Node3D) -> void:
 			for j in 4:
 				Model.ball(deco, p + Vector3(j * 3.6 - 5.4, rng.randf_range(-0.6, 1.2), rng.randf_range(-2, 2)), Vector3(7.0, rng.randf_range(2.8, 4.6), 5.5), white)
 	if index == 3:
-		Lego.sph(deco, Vector3(-60, 55, -190), 9.0, Color("fff8e1"), true)
+		Lego.sph(self, Vector3(area.position.x, 55, area.position.y - 80), 9.0, Color("fff8e1"), true)
 	# semak, batu, dan detail kecil
 	var bits = [["ef5350", "ffffff", "43a047"], ["a1673f", "c99a5b", "7a8b3a"], ["2e7d32", "66bb6a", "ec407a"], ["455a64", "29b6f6", "ec407a"]][index]
-	for k in 260:
-		var p := Vector2(rng.randf_range(-100, 120), rng.randf_range(-130, 24))
+	for k in 650:
+		var p := _random_spot(rng, 35.0)
 		if not _free_spot(p, WALL + 1.6):
 			continue
 		var s := rng.randf_range(0.5, 1.4)
 		_rock(deco, Vector3(p.x, 0, p.y), s, Color(bits[rng.randi() % 3]), rng)
 	_grass(deco)
 	# tengara tiap sirkuit
+	var mid := area.get_center()
+	var east := area.end.x + 45.0
 	match index:
 		0:
 			for k in 9:
-				Lego.cyl(deco, Vector3(108, 1.5 + k * 3.0, -82), 3.0 - k * 0.15, 3.0, Color("e53935") if k % 2 == 0 else Color("fafafa"))
-			_flat(deco, Vector3(108, 29, -82), Vector3(3, 2.4, 3), "fff59d", true)
-			for k in 3:
-				var x := -50.0 + k * 55.0
-				_flat(deco, Vector3(x, 1, -115), Vector3(12, 2, 5), "6d4c41")
-				_flat(deco, Vector3(x, 6, -115), Vector3(0.5, 9, 0.5), "8d6e63")
-				_flat(deco, Vector3(x + 2.4, 6.5, -115), Vector3(4.4, 6, 0.2), "ffffff")
+				Lego.cyl(self, Vector3(east, 1.5 + k * 3.0, mid.y), 3.0 - k * 0.15, 3.0, Color("e53935") if k % 2 == 0 else Color("fafafa"))
+			_flat(self, Vector3(east, 29, mid.y), Vector3(3, 2.4, 3), "fff59d", true)
+			for k in 4:
+				var x := area.position.x + 40.0 + k * 85.0
+				var z := area.position.y - 60.0
+				_flat(self, Vector3(x, 1, z), Vector3(12, 2, 5), "6d4c41")
+				_flat(self, Vector3(x, 6, z), Vector3(0.5, 9, 0.5), "8d6e63")
+				_flat(self, Vector3(x + 2.4, 6.5, z), Vector3(4.4, 6, 0.2), "ffffff")
 		1:
 			for k in 9:
-				_flat(deco, Vector3(150, k * 3.0 + 1.5, -120), Vector3(54 - k * 6, 3, 54 - k * 6), "d9a25a")
+				_flat(self, Vector3(east + 30, k * 3.0 + 1.5, mid.y - 30), Vector3(54 - k * 6, 3, 54 - k * 6), "d9a25a")
 		2:
-			_flat(deco, Vector3(100, 14, -120), Vector3(30, 28, 14), "6d7a5a")
-			_flat(deco, Vector3(100, 14, -112.5), Vector3(8, 28, 1), "81d4fa", true)
+			_flat(self, Vector3(east + 15, 14, mid.y), Vector3(30, 28, 14), "6d7a5a")
+			_flat(self, Vector3(east + 15, 14, mid.y + 7.5), Vector3(8, 28, 1), "81d4fa", true)
 
 func _light_pool(p: Vector2) -> void:
 	var mi = MeshInstance3D.new()
@@ -394,15 +419,13 @@ func _landscape(deco: Node3D) -> void:
 	var rng = RandomNumberGenerator.new()
 	rng.seed = 900 + index
 	var placed: Array = []
-	var want: int = [14, 10, 46, 70][index]
-	for k in 1500:
+	var want: int = [36, 26, 110, 160][index]
+	for k in 4000:
 		if placed.size() >= want:
 			break
-		var p := Vector2(rng.randf_range(-110, 130), rng.randf_range(-138, 34))
+		var p := _random_spot(rng, 45.0)
 		var size := rng.randf_range(1.0, 1.5)
 		var radius: float = 5.5 * size if index != 3 else 6.0
-		if index == 0 and p.y < -92.0:
-			continue
 		if not _free_spot(p, WALL + radius + 1.0):
 			continue
 		if placed.any(func(q): return q.distance_to(p) < radius * 1.5):
@@ -425,15 +448,15 @@ func _landscape(deco: Node3D) -> void:
 				elif index != 1:
 					_model(BUSH, p, rng.randf_range(2.5, 4.5), rng.randf() * TAU)
 	for k in 3:
-		var p := Vector2(-95.0 + k * 100.0, 34.0)
+		var p := Vector2(area.position.x + k * area.size.x / 2.0, area.end.y + 26.0)
 		if _free_spot(p, WALL + 5.0):
 			_model(TOWER, p, 6.0, 0.0)
 	# perbukitan jauh mengelilingi arena
 	var tint: Color = [Color("6fae5a"), Color("b9813f"), Color("2f6b3a"), Color("151c3a")][index]
 	for k in 26:
 		var a := TAU * k / 26.0
-		var at := Vector3(10 + cos(a) * 215.0, 0, -55 + sin(a) * 185.0)
-		if index == 0 and at.z < -100.0:
+		var at := Vector3(area.get_center().x + cos(a) * (area.size.x / 2 + 110.0), 0, area.get_center().y + sin(a) * (area.size.y / 2 + 110.0))
+		if index == 0 and at.z < area.position.y - 30.0:
 			continue
 		var h := rng.randf_range(18.0, 48.0)
 		var hill = Lego.cyl(self, at + Vector3(0, h / 2 - 1, 0), 1.0, h, tint.lightened(rng.randf() * 0.12), false, Vector3.ZERO, h * (0.3 if index == 1 else 0.12), h * 1.25, 8)

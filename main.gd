@@ -31,6 +31,7 @@ var mode := "biasa"      # biasa, turnamen, waktu
 var cup_round := 0
 var cup_points := {}     # nama -> poin
 var reward_text := ""
+var cup_roster: Array = []
 const PRIZE = [150, 110, 80, 60, 45, 35]
 const CUP_POINTS = [10, 7, 5, 3, 2, 1]
 var cars: Array = []
@@ -60,6 +61,7 @@ func _ready():
 	apply_audio()
 	cam = Camera3D.new()
 	cam.fov = 60
+	cam.far = 900.0
 	add_child(cam)
 	ui = CanvasLayer.new()
 	add_child(ui)
@@ -138,6 +140,10 @@ func solo_start():
 	var roster = _roster({1: _mine()})
 	if mode == "waktu":
 		roster = [roster[0]]
+	if mode == "turnamen":  # lawan dan mobilnya tetap selama turnamen
+		if cup_round == 0:
+			cup_roster = roster
+		roster = cup_roster
 	_begin(roster, id, Settings.data["putaran"], Settings.data["level"])
 
 func start_mode(which: String):
@@ -237,8 +243,14 @@ func _roster(players: Dictionary) -> Array:
 	var list = []
 	for id in players:
 		list.append({"id": id, "kind": players[id][0], "name": players[id][1], "paint": players[id][2]})
+	# komputer pakai mobil yang belum dipilih, acak tiap balapan
+	var spare = range(Car.LIST.size())
+	for p in list:
+		spare.erase(p["kind"])
+	spare.shuffle()
 	while list.size() < SEATS:
-		list.append({"id": 0, "kind": list.size() % Car.LIST.size(), "name": NAMES[list.size()], "paint": 0})
+		var k = spare.pop_back() if not spare.is_empty() else randi() % Car.LIST.size()
+		list.append({"id": 0, "kind": k, "name": NAMES[list.size()], "paint": 0})
 	return list
 
 # ---------- persiapan balapan ----------
@@ -287,7 +299,7 @@ func _begin(roster: Array, id: int, lap_count: int, level: int):
 		cars.append(c)
 	for c in cars:
 		c.dusty = id != 3
-	for k in ([] if mode == "waktu" and not is_online() else [0.18, 0.43, 0.68, 0.9]):
+	for k in ([] if mode == "waktu" and not is_online() else [0.07, 0.19, 0.33, 0.45, 0.58, 0.7, 0.83, 0.93]):
 		for side in [-4.0, 0.0, 4.0]:
 			var p: Vector2 = track.at(track.size() * k, side)
 			var node = Lego.brick(world, Vector3(p.x, 1.1, p.y), Vector3(1.2, 1.2, 1.2), Color("ffca28"), true, true)
@@ -341,7 +353,7 @@ func _use(i: int, what: String):
 		if c.skill_cd > 0.0:
 			return
 		_send(_skill, [i])
-		if c.kind == 3:
+		if Car.LIST[c.kind]["skill"] == "PETIR":
 			var t = _ahead(i)
 			if t >= 0:
 				_hit(t)
@@ -372,16 +384,16 @@ func _hit(i: int):
 func _skill(i: int):
 	var c = cars[i]
 	c.skill_cd = Car.SKILL_WAIT
-	match c.kind:
-		0:
+	match Car.LIST[c.kind]["skill"]:
+		"SERUDUK":
 			c.ram = 2.5
 			c.boost = 2.0
-		1:
+		"LOMPAT":
 			c.jump = 1.2
 			c.boost = 1.6
-		2:
+		"BENTENG":
 			c.shield = 5.0
-		3:
+		"PETIR":
 			c.boost = 0.8
 	if i == me:
 		_play("aksi")
@@ -481,7 +493,8 @@ func _physics_process(delta: float):
 			if mine and c.finish_time <= 0.0:
 				var steer = hud.stick * [0.75, 1.0, 1.35][Settings.data["peka"]] + Input.get_axis("ui_left", "ui_right")
 				var halt = paused
-				c.drive(delta, track, steer, halt or hud.held.get("REM", false), hud.held.get("DRIFT", false))
+				var gas: bool = hud.held.get("GAS", false) or hud.held.get("DRIFT", false)
+				c.drive(delta, track, steer, halt or hud.held.get("REM", false), hud.held.get("DRIFT", false), 1.0, gas, hud.held.get("MUNDUR", false))
 			else:
 				_autopilot(c, delta)
 			c.track_progress(track)
@@ -516,6 +529,9 @@ func _autopilot(c, delta: float):
 	var steer = clampf(-angle_difference(c.yaw, want) * 2.5, -1.0, 1.0)
 	# komputer: sedikit lebih lambat, menyusul kalau tertinggal
 	var scale = [0.82, 0.91, 0.99][ai_level] + c.index * 0.008 + clampf((cars[me].progress - c.progress) * 0.002, -0.05, 0.08)
+	var here := posmod(int(s), track.size())
+	if absf(track.tangent(here).angle_to(track.tangent((here + 6) % track.size()))) > 0.9:
+		scale *= 0.8  # pelan di tikungan tajam
 	c.drive(delta, track, steer, false, false, scale)
 
 func _bump():
@@ -639,7 +655,7 @@ func _reward():
 	var online = is_online()
 	Settings.put("balapan", Settings.data["balapan"] + 1)
 	var lines = []
-	var key = "%d-%d" % [track_id, laps]
+	var key = "v2-%d-%d" % [track_id, laps]
 	var best = Settings.data["rekor"].get(key, 0.0)
 	var time: float = cars[me].finish_time
 	if best == 0.0 or time < best:
@@ -695,8 +711,9 @@ func _menu_camera(delta: float):
 		cam.h_offset = 0.0 if centered else -2.4
 	else:
 		cam.fov = 70
-		cam.position = Vector3(20 + sin(t / 9.0) * 70, 45, -40 + cos(t / 9.0) * 70)
-		cam.look_at(Vector3(10, 0, -45))
+		var mid: Vector2 = track.area.get_center()
+		cam.position = Vector3(mid.x + sin(t / 9.0) * 90, 55, mid.y + cos(t / 9.0) * 90)
+		cam.look_at(Vector3(mid.x, 0, mid.y))
 
 func _to_menu():
 	mode = "biasa"

@@ -4,10 +4,14 @@ extends Node3D
 const Lego = preload("res://lego.gd")
 
 const LIST = [
-	{"name": "Banteng", "color": "d32f2f", "trim": "ffca28", "speed": 27.0, "accel": 14.0, "turn": 1.9, "skill": "SERUDUK", "desc": "Melesat dan menabrak lawan sampai terpelanting"},
-	{"name": "Kancil", "color": "43a047", "trim": "fafafa", "speed": 26.0, "accel": 19.0, "turn": 2.3, "skill": "LOMPAT", "desc": "Melompati oli dan roket sambil ngebut"},
-	{"name": "Badak", "color": "f9a825", "trim": "ff7043", "speed": 28.5, "accel": 11.0, "turn": 1.75, "skill": "BENTENG", "desc": "Kebal semua serangan selama beberapa detik"},
-	{"name": "Elang", "color": "8e24aa", "trim": "fafafa", "speed": 27.5, "accel": 14.0, "turn": 2.05, "skill": "PETIR", "desc": "Menyambar pembalap di depanmu"},
+	{"name": "Banteng", "type": "Otot", "color": "d32f2f", "speed": 27.0, "accel": 14.0, "turn": 1.9, "skill": "SERUDUK", "desc": "Melesat dan menabrak lawan sampai terpelanting"},
+	{"name": "Kancil", "type": "Buggy", "color": "43a047", "speed": 26.0, "accel": 19.0, "turn": 2.3, "skill": "LOMPAT", "desc": "Melompati oli dan roket sambil ngebut"},
+	{"name": "Badak", "type": "Truk monster", "color": "f9a825", "speed": 28.0, "accel": 11.0, "turn": 1.8, "skill": "BENTENG", "desc": "Kebal semua serangan selama beberapa detik"},
+	{"name": "Elang", "type": "Formula", "color": "8e24aa", "speed": 28.5, "accel": 15.0, "turn": 2.1, "skill": "PETIR", "desc": "Menyambar pembalap di depanmu"},
+	{"name": "Hiu", "type": "Supercar", "color": "1e88e5", "speed": 29.0, "accel": 12.5, "turn": 1.9, "skill": "PETIR", "desc": "Menyambar pembalap di depanmu"},
+	{"name": "Naga", "type": "Hot rod", "color": "ff6f00", "speed": 28.5, "accel": 16.0, "turn": 1.65, "skill": "SERUDUK", "desc": "Melesat dan menabrak lawan sampai terpelanting"},
+	{"name": "Komet", "type": "Mobil jet", "color": "cfd8dc", "speed": 29.5, "accel": 10.0, "turn": 1.7, "skill": "LOMPAT", "desc": "Melompati oli dan roket sambil ngebut"},
+	{"name": "Kumbang", "type": "Mini bulat", "color": "ec407a", "speed": 25.5, "accel": 18.0, "turn": 2.4, "skill": "BENTENG", "desc": "Kebal semua serangan selama beberapa detik"},
 ]
 const SKILL_WAIT = 14.0
 const Model = preload("res://carmodel.gd")
@@ -109,7 +113,7 @@ func forward() -> Vector2:
 	return Vector2(sin(yaw), cos(yaw))
 
 ## steer: -1 (kiri) .. 1 (kanan)
-func drive(delta: float, track, steer: float, brake: bool, drift: bool, scale: float = 1.0) -> void:
+func drive(delta: float, track, steer: float, brake: bool, drift: bool, scale: float = 1.0, gas: bool = true, back: bool = false) -> void:
 	var d = LIST[kind]
 	var top: float = d["speed"] * (1.0 + bonus[0] * 0.025) * scale
 	var off: float = pos.distance_to(track.points[seg])
@@ -117,15 +121,28 @@ func drive(delta: float, track, steer: float, brake: bool, drift: bool, scale: f
 		top *= 0.55
 	if boost > 0.0:
 		top *= 1.45
-	if spin > 0.0:
-		top = 0.0
-	elif brake:
-		top *= 0.35
 	var rate: float = d["accel"] * (1.0 + bonus[1] * 0.08) * (3.0 if boost > 0.0 else 1.0)
-	if top < speed:
-		rate = 34.0 if (spin > 0.0 or brake) else 18.0
-	speed = move_toward(speed, top, rate * delta)
-	var grip := clampf(speed / 8.0, 0.0, 1.0)
+	var target := top
+	if spin > 0.0:
+		target = 0.0
+		rate = 34.0
+	elif brake:
+		target = 0.0
+		rate = 34.0
+	elif back:  # mundur: rem dulu kalau masih melaju
+		if speed > 0.5:
+			target = 0.0
+			rate = 30.0
+		else:
+			target = -10.0
+			rate = 14.0
+	elif not gas and boost <= 0.0:  # gas dilepas: meluncur pelan-pelan berhenti
+		target = 0.0
+		rate = 8.0
+	elif target < speed:
+		rate = 18.0
+	speed = move_toward(speed, target, rate * delta)
+	var grip := clampf(speed / 8.0, -1.0, 1.0)   # mundur: arah belok terbalik seperti mobil asli
 	lean = steer * grip
 	if spin <= 0.0:
 		yaw -= clampf(steer, -1.0, 1.0) * d["turn"] * (1.0 + bonus[2] * 0.04) * (1.35 if drift else 1.0) * grip * delta
@@ -146,7 +163,8 @@ func drive(delta: float, track, steer: float, brake: bool, drift: bool, scale: f
 		var t: Vector2 = track.tangent(seg)
 		if forward().dot(t) < 0.0:
 			t = -t
-		yaw = lerp_angle(yaw, atan2(t.x, t.y), 4.0 * delta)
+		if speed > 0.0:
+			yaw = lerp_angle(yaw, atan2(t.x, t.y), 4.0 * delta)
 
 func track_progress(track) -> void:
 	var n: int = track.size()
