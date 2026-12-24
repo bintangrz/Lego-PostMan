@@ -2104,32 +2104,33 @@ func _update_atmosphere():
 	var city = smoothstep(8.0, 26.0, pos.x)
 	var wild = smoothstep(-9.0, -30.0, pos.x) * (1.0 - city)
 
-	var top_c := Color("2b63c4").lerp(Color("040820"), city).lerp(Color("0e5a7a"), wild * 0.8)
-	var hor_c := Color("bfe3ff").lerp(Color("4a3278"), city).lerp(Color("b9efd6"), wild * 0.7)
-	var gnd_c := Color("6e8db3").lerp(Color("090d28"), city).lerp(Color("2f6b62"), wild * 0.7)
-	var sun_c := Color("fff2cf").lerp(Color("a9bcff"), city).lerp(Color("f2ffd8"), wild * 0.6)
-	var cloud_c := Color("ffffff").lerp(Color("5b4a90"), city).lerp(Color("f4fff8"), wild * 0.5)
-	var cloud_s := Color("9fb6d6").lerp(Color("1d1a3e"), city).lerp(Color("7fb7b0"), wild * 0.5)
+	var top_c := Color("2b63c4").lerp(Color("030618"), city).lerp(Color("16697a"), wild * 0.78)
+	var hor_c := Color("bfe3ff").lerp(Color("4c2e78"), city).lerp(Color("ffe6b0"), wild * 0.68)
+	var gnd_c := Color("6e8db3").lerp(Color("070b22"), city).lerp(Color("3b6a48"), wild * 0.72)
+	var sun_c := Color("fff2cf").lerp(Color("a9bcff"), city).lerp(Color("ffd98a"), wild * 0.85)
+	var cloud_c := Color("ffffff").lerp(Color("5b4a90"), city).lerp(Color("fff2d4"), wild * 0.65)
+	var cloud_s := Color("9fb6d6").lerp(Color("1a153a"), city).lerp(Color("6ea388"), wild * 0.52)
 	world.sky_mat.set_shader_parameter("top_color", top_c)
 	world.sky_mat.set_shader_parameter("horizon_color", hor_c)
 	world.sky_mat.set_shader_parameter("ground_color", gnd_c)
 	world.sky_mat.set_shader_parameter("sun_tint", sun_c)
 	world.sky_mat.set_shader_parameter("cloud_color", cloud_c)
 	world.sky_mat.set_shader_parameter("cloud_shadow_color", cloud_s)
-	world.sky_mat.set_shader_parameter("stars", city * 0.9)
-	world.sky_mat.set_shader_parameter("cloud_cover", lerpf(0.46, 0.6, city))
+	world.sky_mat.set_shader_parameter("stars", city * 0.95)
+	world.sky_mat.set_shader_parameter("cloud_cover", lerpf(0.44, 0.58, city))
 	world.sun.light_color = sun_c
-	world.sun.light_energy = lerpf(1.62, 0.62, city) + wild * 0.1
-	world.sun.rotation_degrees = Vector3(lerpf(-48.0, -34.0, city), lerpf(-38.0, 24.0, city), 0.0)
-	world.fill_light.light_color = Color("8fb8ff").lerp(Color("7a86ff"), city).lerp(Color("7fd6a8"), wild * 0.6)
-	world.fill_light.light_energy = lerpf(0.42, 0.7, city)
-	world.env_res.ambient_light_color = Color("bcd8ff").lerp(Color("7d8be0"), city).lerp(Color("a8e6c8"), wild * 0.5)
-	world.env_res.ambient_light_energy = lerpf(0.55, 0.72, city)
-	world.env_res.fog_light_color = Color("b9d8f2").lerp(Color("131a40"), city).lerp(Color("8fd0b8"), wild * 0.4)
-	world.env_res.fog_density = lerpf(0.0013, 0.0032, city) + wild * 0.0014
-	world.env_res.glow_intensity = lerpf(0.5, 0.9, city)
-	world.env_res.tonemap_exposure = lerpf(1.0, 1.16, city)
-	world.env_res.adjustment_saturation = lerpf(1.08, 1.18, city)
+	world.sun.light_energy = lerpf(1.75, 0.65, city) + wild * 0.28
+	world.sun.rotation_degrees = Vector3(lerpf(-46.0, -34.0, city) + wild * 8.0, lerpf(-38.0, 24.0, city) - wild * 10.0, 0.0)
+	world.fill_light.light_color = Color("8fb8ff").lerp(Color("7a86ff"), city).lerp(Color("90e0a8"), wild * 0.6)
+	world.fill_light.light_energy = lerpf(0.46, 0.72, city)
+	world.env_res.ambient_light_color = Color("bcd8ff").lerp(Color("7886e6"), city).lerp(Color("ffe8b8"), wild * 0.35)
+	world.env_res.ambient_light_energy = lerpf(0.58, 0.74, city)
+	world.env_res.fog_light_color = Color("b9d8f2").lerp(Color("11183c"), city).lerp(Color("b6e2c2"), wild * 0.55)
+	world.env_res.fog_density = lerpf(0.0014, 0.0034, city) + wild * 0.0016
+	world.env_res.glow_intensity = lerpf(0.55, 0.95, city)
+	world.env_res.tonemap_exposure = lerpf(1.04, 1.18, city)
+	world.env_res.adjustment_contrast = lerpf(1.1, 1.16, city)
+	world.env_res.adjustment_saturation = lerpf(1.12, 1.22, city) + wild * 0.08
 
 func _art_taken(i: int) -> bool:
 	return i >= 0 and i < world.artifacts.size() and bool(world.artifacts[i]["taken"])

@@ -38,6 +38,33 @@ static func build(w) -> void:
 	for i in 4:
 		w.add_stud(Vector3(-18 + (i - 1.5) * 1.2, 0.5, 4.0 + (i % 2) * 1.4), "silver")
 
+	# ---------- Jalur Batu Petualangan Rimba (mengarahkan pemain ke jembatan -> kuil) ----------
+	var path_pts = [
+		Vector3(-11.0, 0.03, 5.2), Vector3(-13.2, 0.03, 5.0), Vector3(-15.5, 0.03, 4.8),
+		# Seberang sungai -> gerbang kuil
+		Vector3(-18.0, 0.03, -4.8), Vector3(-18.0, 0.03, -7.2), Vector3(-18.5, 0.03, -9.8),
+		Vector3(-19.8, 0.03, -12.6), Vector3(-21.8, 0.03, -15.4), Vector3(-24.2, 0.03, -18.2),
+		Vector3(-26.8, 0.03, -21.0), Vector3(-29.5, 0.03, -23.8), Vector3(-32.2, 0.03, -26.4),
+		Vector3(-35.0, 0.03, -29.0), Vector3(-37.2, 0.03, -31.8),
+		# Cabang batu kecil menuju tuas merah di kanan gerbang
+		Vector3(-34.2, 0.03, -33.2), Vector3(-31.2, 0.03, -33.7), Vector3(-28.6, 0.03, -34.0),
+	]
+	for pi in path_pts.size():
+		var pp: Vector3 = path_pts[pi]
+		var st_col = Color("c5b898") if pi % 2 == 0 else Color("a89c7c")
+		var slab = Lego.brick(w, pp, Vector3(2.4 + (pi % 2) * 0.4, 0.07, 1.9 + ((pi + 1) % 2) * 0.35), st_col, false)
+		slab.rotation.y = sin(pi * 1.1) * 0.16
+		# Batu kecil di tepi jalur agar terasa organik
+		Lego.brick(w, pp + Vector3(1.45 * (1.0 if pi % 2 == 0 else -1.0), 0.05, 0.4), Vector3(0.55, 0.12, 0.5), Color("7a7968"), false)
+		if pi % 2 == 0 and pi < path_pts.size() - 2:
+			w.add_stud(pp + Vector3(0, 0.52, 0), "gold" if pi % 4 == 0 else "silver")
+	# Obor penanda awal jalur rimba & dekat jembatan
+	w.add_brazier(Vector3(-12.2, 0, 6.8), 0.62)
+	w.add_brazier(Vector3(-15.8, 0, 6.6), 0.62)
+	w.add_brazier(Vector3(-15.5, 0, -5.2), 0.62)
+	w.add_brazier(Vector3(-20.5, 0, -5.2), 0.62)
+	w.add_sign("KUIL KUNO", Vector3(-13.8, 1.75, 2.5), 0.52, Color("ffd54f"), 0.55, true)
+
 	# ---------- Kuil Kuno ----------
 	var stone = Color("9e9d89")
 	# Lantai batu halaman kuil: ubin bergantian, jalan tengah, dan landasan altar
@@ -71,6 +98,26 @@ static func build(w) -> void:
 		Lego.brick(w, Vector3(px, 4.45, -36), Vector3(2.0, 0.4, 2.0), stone.darkened(0.25))
 	Lego.brick(w, Vector3(-38, 4.9, -36), Vector3(17, 0.8, 1.8), stone.darkened(0.15))
 	Lego.brick(w, Vector3(-38, 5.4, -36), Vector3(9, 0.5, 1.4), stone.darkened(0.3))
+	# Fasad piramida berundak ala kuil Indiana Jones (Ziggurat) + mata zamrud menyala
+	for tier in 4:
+		var tw = 15.0 - tier * 3.0
+		var ty = 5.9 + tier * 0.68
+		Lego.brick(w, Vector3(-38, ty, -36.0), Vector3(tw, 0.66, 1.9 - tier * 0.2), stone.darkened(0.1 + tier * 0.05), false)
+		Lego.brick(w, Vector3(-38, ty + 0.34, -35.15), Vector3(tw - 0.8, 0.14, 0.2), Color("ffb300"), false, true)
+	# Totem kepala kuno di puncak gerbang dengan mata zamrud
+	Lego.brick(w, Vector3(-38, 8.85, -35.9), Vector3(2.4, 1.4, 1.4), stone.darkened(0.2), false)
+	for sx in [-0.55, 0.55]:
+		Lego.brick(w, Vector3(-38 + sx, 9.0, -35.18), Vector3(0.42, 0.32, 0.14), Color("00e676"), false, true)
+	Lego.brick(w, Vector3(-38, 8.45, -35.18), Vector3(1.1, 0.2, 0.14), Color("ffd54f"), false, true)
+	# Pilar ular emas mengapit gerbang
+	for sx in [-1.0, 1.0]:
+		var tx = -38.0 + sx * 8.2
+		Lego.solid(w, Vector3(tx, 2.4, -34.2), Vector3(1.3, 4.8, 1.3), stone.darkened(0.12))
+		Lego.brick(w, Vector3(tx, 5.05, -34.2), Vector3(1.65, 0.6, 1.65), Color("ffb300"), false, true)
+		Lego.brick(w, Vector3(tx, 5.55, -33.5), Vector3(0.4, 0.28, 0.16), Color("00e676"), false, true)
+		# Sulur gantung hijau di sisi gerbang
+		for vi in 3:
+			Lego.brick(w, Vector3(tx - sx * (1.2 + vi * 0.9), 4.1 - vi * 0.35, -35.0), Vector3(0.14, 1.9 + vi * 0.4, 0.14), Color("2e7d32"), false)
 	w.add_torch(Vector3(-43.2, 0, -35.0))
 	w.add_torch(Vector3(-32.8, 0, -35.0))
 	# Tembok keliling halaman kuil: gerbang jadi satu-satunya jalan masuk

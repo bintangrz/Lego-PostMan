@@ -59,15 +59,28 @@ void fragment() {
 	float n1 = fbm3(p * scale + vec2(t * 0.08, t * 0.05));
 	float n2 = fbm3(p * scale * 2.3 - vec2(t * 0.11, t * 0.07) + n1 * 1.5);
 	float ripple = sin(p.x * 0.6 + p.y * 0.35 + t * 2.0 + n1 * 6.0);
-	float depth_mix = smoothstep(0.25, 0.75, n1 + n2 * 0.35);
+	float depth_mix = smoothstep(0.22, 0.78, n1 + n2 * 0.35);
 	vec3 c = mix(deep_color, shallow_color, depth_mix);
-	float crest = smoothstep(0.6, 0.78, n2 + ripple * 0.12);
+	// Caustic shimmer tropis bergerak di bawah permukaan air
+	float c1 = abs(sin((p.x * 0.55 + t * 0.6) + n1 * 4.2));
+	float c2 = abs(sin((p.y * 0.62 - t * 0.5) + n2 * 4.0));
+	float caustic = smoothstep(0.76, 0.98, 1.0 - min(c1, c2));
+	c += shallow_color * caustic * 0.28;
+	float crest = smoothstep(0.56, 0.76, n2 + ripple * 0.14);
 	c = mix(c, foam_color, crest * foam);
-	float spec = pow(max(0.0, ripple * 0.5 + 0.5), 18.0);
-	c += sky_tint * spec * 0.3;
+	// Fresnel pantulan langit lembut
+	float fres = pow(1.0 - clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0), 3.0);
+	c = mix(c, sky_tint * 1.15, fres * 0.38);
+	float spec = pow(max(0.0, ripple * 0.5 + 0.5), 22.0);
+	c += sky_tint * spec * 0.45;
+	// Normal riak air agar kilau matahari lebih hidup
+	float rx = cos(p.x * 0.7 + t * 1.8 + n1 * 5.0) * 0.14;
+	float rz = cos(p.y * 0.65 - t * 1.5 + n2 * 5.0) * 0.14;
+	vec3 wn = normalize(vec3(rx, 1.0, rz));
+	NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
 	ALBEDO = c;
-	EMISSION = c * 0.1;
-	ROUGHNESS = 0.12;
-	METALLIC = 0.15;
-	SPECULAR = 0.75;
+	EMISSION = c * 0.14;
+	ROUGHNESS = 0.08;
+	METALLIC = 0.22;
+	SPECULAR = 0.88;
 }
