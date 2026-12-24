@@ -26,6 +26,10 @@ var kick_cd = 0.0
 var act_cd = 0.0
 var cam: Camera3D
 var ui: CanvasLayer
+var menu_root: Control
+var menu_card: PanelContainer
+var hud_panel: PanelContainer
+var ctrl_root: Control
 var title_lbl: Label
 var sub_lbl: Label
 var guide_lbl: Label
@@ -41,7 +45,16 @@ var toast_t = 0.0
 var stick_id = -1
 var stick_start = Vector2.ZERO
 var stick = Vector2.ZERO
+var stick_base: Control
+var stick_knob: Control
+var stick_home := Vector2.ZERO
+var stick_max := 64.0
 var buttons = {}
+var btn_touches = {}
+var btn_styles = {}
+var btn_pressed_styles = {}
+var btn_icons = {}
+var btn_labels = {}
 var sfx = {}
 var music: AudioStreamPlayer
 var stage_banner: Label
@@ -164,11 +177,98 @@ func _setup_camera():
 	cam.look_at(world.spawn_pos + Vector3(0, 1.5, 0), Vector3.UP)
 	cam.current = true
 
-func _button(text, action):
+## Ikon vektor ala tombol PlayStation (bebas masalah font Android).
+class PSGlyph extends Control:
+	var kind := "cross"
+	var col := Color.WHITE
+	var stroke := 4.5
+	func _draw():
+		var c = size * 0.5
+		var r = minf(size.x, size.y) * 0.34
+		match kind:
+			"triangle":
+				var pts = PackedVector2Array([
+					c + Vector2(0, -r * 1.05),
+					c + Vector2(r * 1.02, r * 0.82),
+					c + Vector2(-r * 1.02, r * 0.82),
+					c + Vector2(0, -r * 1.05)
+				])
+				draw_polyline(pts, col, stroke, true)
+			"circle":
+				draw_arc(c, r * 0.96, 0.0, TAU, 36, col, stroke, true)
+			"cross":
+				var d = r * 0.82
+				draw_line(c + Vector2(-d, -d), c + Vector2(d, d), col, stroke, true)
+				draw_line(c + Vector2(d, -d), c + Vector2(-d, d), col, stroke, true)
+			"square":
+				var rect = Rect2(c - Vector2(r * 0.82, r * 0.82), Vector2(r * 1.64, r * 1.64))
+				draw_rect(rect, col, false, stroke)
+
+## Basis analog stick ala DualShock / PS.
+class PSStickRing extends Control:
+	var knob_offset := Vector2.ZERO
+	var active := false
+	func _draw():
+		var c = size * 0.5
+		var r = minf(size.x, size.y) * 0.46
+		# Bayangan luar lembut
+		draw_circle(c + Vector2(0, 4), r + 6.0, Color(0, 0, 0, 0.25))
+		# Cincin dasar transparan
+		draw_circle(c, r, Color(0.06, 0.09, 0.16, 0.48))
+		draw_arc(c, r, 0.0, TAU, 48, Color(0.95, 0.97, 1.0, 0.42 if active else 0.26), 3.0, true)
+		draw_arc(c, r * 0.66, 0.0, TAU, 40, Color(1.0, 1.0, 1.0, 0.10), 1.5, true)
+		# Tanda arah (atas/bawah/kiri/kanan)
+		var ar = r * 0.82
+		var tri = 7.0
+		var tc = Color(1.0, 1.0, 1.0, 0.52 if active else 0.34)
+		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -ar - tri), c + Vector2(tri * 0.8, -ar + 3), c + Vector2(-tri * 0.8, -ar + 3)]), tc)
+		draw_colored_polygon(PackedVector2Array([c + Vector2(0, ar + tri), c + Vector2(tri * 0.8, ar - 3), c + Vector2(-tri * 0.8, ar - 3)]), tc)
+		draw_colored_polygon(PackedVector2Array([c + Vector2(-ar - tri, 0), c + Vector2(-ar + 3, tri * 0.8), c + Vector2(-ar + 3, -tri * 0.8)]), tc)
+		draw_colored_polygon(PackedVector2Array([c + Vector2(ar + tri, 0), c + Vector2(ar - 3, tri * 0.8), c + Vector2(ar - 3, -tri * 0.8)]), tc)
+		# Knob thumbstick di tengah / mengikuti jari
+		var kc = c + knob_offset
+		var kr = r * 0.42
+		draw_circle(kc + Vector2(0, 5), kr + 2.0, Color(0, 0, 0, 0.36))
+		draw_circle(kc, kr, Color(0.14, 0.18, 0.26, 0.92))
+		draw_arc(kc, kr, 0.0, TAU, 36, Color(1.0, 0.84, 0.35, 0.85 if active else 0.48), 3.0, true)
+		draw_circle(kc, kr * 0.72, Color(0.22, 0.27, 0.37, 0.95))
+		draw_arc(kc, kr * 0.52, 0.0, TAU, 28, Color(0.08, 0.11, 0.18, 0.7), 2.5, true)
+
+func _make_box(bg: Color, border: Color, radius: int = 14, bw: int = 2, shadow: int = 0, bottom_bw: int = -1) -> StyleBoxFlat:
+	var s = StyleBoxFlat.new()
+	s.bg_color = bg
+	s.border_color = border
+	s.set_corner_radius_all(radius)
+	s.set_border_width_all(bw)
+	if bottom_bw >= 0:
+		s.border_width_bottom = bottom_bw
+	s.shadow_size = shadow
+	s.shadow_color = Color(0, 0, 0, 0.45)
+	return s
+
+func _button(text, action, primary := false, accent := Color("1e88e5")):
 	var b = Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(460, 68)
-	b.add_theme_font_size_override("font_size", 28)
+	b.custom_minimum_size = Vector2(0, 56 if primary else 50)
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b.add_theme_font_size_override("font_size", 24 if primary else 21)
+	b.focus_mode = Control.FOCUS_NONE
+	if primary:
+		b.add_theme_color_override("font_color", Color("211900"))
+		b.add_theme_color_override("font_hover_color", Color("120e00"))
+		b.add_theme_color_override("font_pressed_color", Color("120e00"))
+		b.add_theme_stylebox_override("normal", _make_box(Color("ffca28"), Color("ff8f00"), 14, 2, 6, 5))
+		b.add_theme_stylebox_override("hover", _make_box(Color("ffd54f"), Color("ffa000"), 14, 2, 8, 5))
+		b.add_theme_stylebox_override("pressed", _make_box(Color("ffb300"), Color("e65100"), 14, 2, 2, 2))
+	else:
+		var dark = accent.darkened(0.28)
+		var light = accent.lightened(0.14)
+		b.add_theme_color_override("font_color", Color.WHITE)
+		b.add_theme_color_override("font_hover_color", Color.WHITE)
+		b.add_theme_color_override("font_pressed_color", Color("e3f2fd"))
+		b.add_theme_stylebox_override("normal", _make_box(accent, dark, 14, 2, 4, 4))
+		b.add_theme_stylebox_override("hover", _make_box(light, accent, 14, 2, 6, 4))
+		b.add_theme_stylebox_override("pressed", _make_box(dark, dark.darkened(0.2), 14, 2, 1, 2))
 	b.pressed.connect(action)
 	menu.add_child(b)
 
@@ -189,57 +289,358 @@ func _label(text: String, pos: Vector2, size_px: Vector2, font_size: int, color 
 func _setup_ui():
 	ui = CanvasLayer.new()
 	add_child(ui)
-	title_lbl = _label("LEGO POSTMAN", Vector2(0, 24), Vector2(1280, 70), 54, Color("ffd54f"), HORIZONTAL_ALIGNMENT_CENTER)
-	sub_lbl = _label("Petualangan Open World ala LEGO Indiana Jones & LEGO Batman", Vector2(0, 92), Vector2(1280, 40), 22, Color("e3f2fd"), HORIZONTAL_ALIGNMENT_CENTER)
+
+	# --- Root layout responsif untuk HUD & kontrol ---
+	ctrl_root = Control.new()
+	ctrl_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	ctrl_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.add_child(ctrl_root)
+
+	# --- HUD Gameplay (atas kiri) ---
+	hud_panel = PanelContainer.new()
+	hud_panel.position = Vector2(16, 12)
+	hud_panel.custom_minimum_size = Vector2(560, 0)
+	var hs = _make_box(Color(0.05, 0.08, 0.16, 0.68), Color(1.0, 0.84, 0.31, 0.45), 14, 2, 8)
+	hs.content_margin_left = 16
+	hs.content_margin_right = 18
+	hs.content_margin_top = 10
+	hs.content_margin_bottom = 10
+	hud_panel.add_theme_stylebox_override("panel", hs)
+	hud_panel.visible = false
+	hud_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ctrl_root.add_child(hud_panel)
+
 	info = Label.new()
-	info.position = Vector2(20, 12)
-	info.size = Vector2(980, 150)
+	info.custom_minimum_size = Vector2(540, 0)
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	info.add_theme_font_size_override("font_size", 22)
-	info.add_theme_constant_override("outline_size", 7)
-	info.add_theme_color_override("font_outline_color", Color.BLACK)
+	info.add_theme_font_size_override("font_size", 19)
+	info.add_theme_constant_override("outline_size", 4)
+	info.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
+	info.add_theme_color_override("font_color", Color("f5f7ff"))
 	info.visible = false
-	ui.add_child(info)
-	hint_lbl = _label("", Vector2(0, 124), Vector2(1280, 34), 22, Color("fff59d"), HORIZONTAL_ALIGNMENT_CENTER)
-	toast_lbl = _label("", Vector2(0, 600), Vector2(1280, 40), 26, Color("fff176"), HORIZONTAL_ALIGNMENT_CENTER)
-	boss_lbl = _label("", Vector2(0, 360), Vector2(1280, 34), 24, Color("ff8a80"), HORIZONTAL_ALIGNMENT_CENTER)
+	hud_panel.add_child(info)
+
+	hint_lbl = _label("", Vector2(0, 126), Vector2(1280, 34), 22, Color("fff59d"), HORIZONTAL_ALIGNMENT_CENTER)
+	hint_lbl.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	hint_lbl.offset_top = 122
+	hint_lbl.offset_bottom = 156
+	toast_lbl = _label("", Vector2(0, 600), Vector2(1280, 42), 24, Color("fff176"), HORIZONTAL_ALIGNMENT_CENTER)
+	toast_lbl.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	toast_lbl.offset_top = -120
+	toast_lbl.offset_bottom = -78
+	boss_lbl = _label("", Vector2(0, 360), Vector2(1280, 36), 24, Color("ff8a80"), HORIZONTAL_ALIGNMENT_CENTER)
+	boss_lbl.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	boss_lbl.offset_top = 200
+	boss_lbl.offset_bottom = 236
 	boss_lbl.visible = false
-	waypoint_lbl = _label("", Vector2(0, 160), Vector2(1280, 32), 24, Color("80deea"), HORIZONTAL_ALIGNMENT_CENTER)
+	waypoint_lbl = _label("", Vector2(0, 160), Vector2(1280, 32), 22, Color("80deea"), HORIZONTAL_ALIGNMENT_CENTER)
+	waypoint_lbl.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	waypoint_lbl.offset_top = 158
+	waypoint_lbl.offset_bottom = 190
 	waypoint_lbl.visible = false
-	stage_banner = _label("", Vector2(0, 228), Vector2(1280, 70), 48, Color("ffd54f"), HORIZONTAL_ALIGNMENT_CENTER)
+	stage_banner = _label("", Vector2(0, 228), Vector2(1280, 70), 46, Color("ffd54f"), HORIZONTAL_ALIGNMENT_CENTER)
+	stage_banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	stage_banner.offset_left = -540
+	stage_banner.offset_right = 540
+	stage_banner.offset_top = 228
+	stage_banner.offset_bottom = 298
 	stage_banner.add_theme_constant_override("outline_size", 12)
 	stage_banner.modulate.a = 0.0
-	stage_sub = _label("", Vector2(0, 296), Vector2(1280, 40), 25, Color("e3f2fd"), HORIZONTAL_ALIGNMENT_CENTER)
+	stage_sub = _label("", Vector2(0, 296), Vector2(1280, 40), 24, Color("e3f2fd"), HORIZONTAL_ALIGNMENT_CENTER)
+	stage_sub.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+	stage_sub.offset_left = -540
+	stage_sub.offset_right = 540
+	stage_sub.offset_top = 296
+	stage_sub.offset_bottom = 336
 	stage_sub.modulate.a = 0.0
 	win_lbl = _label("", Vector2(0, 420), Vector2(1280, 170), 34, Color("ffd54f"), HORIZONTAL_ALIGNMENT_CENTER)
+	win_lbl.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	win_lbl.offset_left = -460
+	win_lbl.offset_right = 460
+	win_lbl.offset_top = -80
+	win_lbl.offset_bottom = 90
 	win_lbl.visible = false
-	guide_lbl = _label("Arahkan ke kuil barat (tuas & jembatan) dan kota timur (menara & bos badut).", Vector2(0, 134), Vector2(1280, 26), 18, Color("b0bec5"), HORIZONTAL_ALIGNMENT_CENTER)
-	keys_lbl = _label("Keyboard: WASD/panah gerak - Spasi lompat - X pukul - V tendang - Z aksi - C ganti", Vector2(0, 540), Vector2(1280, 30), 18, Color("cfd8dc"), HORIZONTAL_ALIGNMENT_CENTER)
+
+	# --- Menu Utama Modern ala LEGO Adventure ---
+	menu_root = Control.new()
+	menu_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	ui.add_child(menu_root)
+
+	# Scrim gelap tipis agar UI tajam tapi dunia 3D tetap terlihat hidup
+	var scrim = ColorRect.new()
+	scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	scrim.color = Color(0.02, 0.04, 0.10, 0.42)
+	scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	menu_root.add_child(scrim)
+
+	# Wrapper tengah layar
+	var center = CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	menu_root.add_child(center)
+
+	var main_col = VBoxContainer.new()
+	main_col.add_theme_constant_override("separation", 14)
+	main_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	center.add_child(main_col)
+
+	# Badge LEGO di atas judul
+	var badge_wrap = HBoxContainer.new()
+	badge_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
+	main_col.add_child(badge_wrap)
+	var badge = PanelContainer.new()
+	var bs = _make_box(Color("e53935"), Color("ffca28"), 20, 2, 4)
+	bs.content_margin_left = 18
+	bs.content_margin_right = 18
+	bs.content_margin_top = 4
+	bs.content_margin_bottom = 4
+	badge.add_theme_stylebox_override("panel", bs)
+	var badge_lbl = Label.new()
+	badge_lbl.text = "OPEN WORLD  •  CO-OP  •  STICK PS"
+	badge_lbl.add_theme_font_size_override("font_size", 14)
+	badge_lbl.add_theme_color_override("font_color", Color("fff8e1"))
+	badge.add_child(badge_lbl)
+	badge_wrap.add_child(badge)
+
+	# Judul besar
+	title_lbl = Label.new()
+	title_lbl.text = "LEGO POSTMAN"
+	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title_lbl.add_theme_font_size_override("font_size", 58)
+	title_lbl.add_theme_constant_override("outline_size", 12)
+	title_lbl.add_theme_color_override("font_outline_color", Color("1a1200"))
+	title_lbl.add_theme_color_override("font_color", Color("ffd54f"))
+	title_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.7))
+	title_lbl.add_theme_constant_override("shadow_offset_y", 6)
+	main_col.add_child(title_lbl)
+
+	sub_lbl = Label.new()
+	sub_lbl.text = "Petualangan Rimba Kuil & Kota Malam"
+	sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub_lbl.add_theme_font_size_override("font_size", 21)
+	sub_lbl.add_theme_constant_override("outline_size", 6)
+	sub_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	sub_lbl.add_theme_color_override("font_color", Color("e3f2fd"))
+	main_col.add_child(sub_lbl)
+
+	# Kartu menu glassmorphic
+	menu_card = PanelContainer.new()
+	menu_card.custom_minimum_size = Vector2(460, 0)
+	var cs = _make_box(Color(0.05, 0.08, 0.16, 0.82), Color(1.0, 0.84, 0.31, 0.58), 22, 2, 18)
+	cs.content_margin_left = 26
+	cs.content_margin_right = 26
+	cs.content_margin_top = 22
+	cs.content_margin_bottom = 22
+	menu_card.add_theme_stylebox_override("panel", cs)
+	main_col.add_child(menu_card)
+
 	menu = VBoxContainer.new()
-	menu.position = Vector2(410, 166)
-	ui.add_child(menu)
-	_button("Main Sendiri", func(): _start(0))
-	_button("Buat Room (HP 1)", _host)
+	menu.add_theme_constant_override("separation", 12)
+	menu_card.add_child(menu)
+
+	_button("MAIN SENDIRI", func(): _start(0), true)
+	_button("BUAT ROOM (HP 1)", _host, false, Color("1e88e5"))
+
+	var div = Label.new()
+	div.text = "── GABUNG MULTIPLAYER LAN ──"
+	div.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	div.add_theme_font_size_override("font_size", 13)
+	div.add_theme_color_override("font_color", Color("90caf9"))
+	menu.add_child(div)
+
 	ip_box = LineEdit.new()
-	ip_box.placeholder_text = "IP HP 1, contoh 192.168.43.1"
-	ip_box.custom_minimum_size = Vector2(460, 64)
+	ip_box.placeholder_text = "Masukkan IP HP 1 (contoh: 192.168.43.1)"
+	ip_box.custom_minimum_size = Vector2(0, 48)
+	ip_box.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ip_box.add_theme_font_size_override("font_size", 18)
+	ip_box.add_theme_color_override("font_color", Color.WHITE)
+	ip_box.add_theme_color_override("font_placeholder_color", Color("90a4ae"))
+	var ips_normal = _make_box(Color(0.08, 0.12, 0.22, 0.95), Color("455a64"), 12, 2)
+	ips_normal.content_margin_left = 12
+	ips_normal.content_margin_right = 12
+	var ips_focus = _make_box(Color(0.10, 0.15, 0.26, 0.98), Color("ffd54f"), 12, 2)
+	ips_focus.content_margin_left = 12
+	ips_focus.content_margin_right = 12
+	ip_box.add_theme_stylebox_override("normal", ips_normal)
+	ip_box.add_theme_stylebox_override("focus", ips_focus)
 	menu.add_child(ip_box)
-	_button("Gabung (HP 2)", _join)
+
+	_button("GABUNG (HP 2)", _join, false, Color("00897b"))
+
+	# Footer panduan singkat
+	guide_lbl = Label.new()
+	guide_lbl.text = "Kuil Barat (tuas & jembatan)  •  Kota Malam (menara, badut & dermaga)"
+	guide_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	guide_lbl.add_theme_font_size_override("font_size", 15)
+	guide_lbl.add_theme_constant_override("outline_size", 4)
+	guide_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	guide_lbl.add_theme_color_override("font_color", Color("cfd8dc"))
+	main_col.add_child(guide_lbl)
+
+	var keys_panel = PanelContainer.new()
+	var ks = _make_box(Color(0.04, 0.06, 0.12, 0.65), Color(1, 1, 1, 0.16), 14, 1)
+	ks.content_margin_left = 16
+	ks.content_margin_right = 16
+	ks.content_margin_top = 6
+	ks.content_margin_bottom = 6
+	keys_panel.add_theme_stylebox_override("panel", ks)
+	main_col.add_child(keys_panel)
+
+	keys_lbl = Label.new()
+	keys_lbl.text = "Stick PS: Analog Gerak  •  [X] Lompat  •  [□] Pukul  •  [○] Tendang  •  [△] Ganti  •  [R1] Aksi"
+	keys_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	keys_lbl.add_theme_font_size_override("font_size", 14)
+	keys_lbl.add_theme_color_override("font_color", Color("b0bec5"))
+	keys_panel.add_child(keys_lbl)
+
+	# Animasi masuk menu halus
+	main_col.modulate.a = 0.0
+	var tw = create_tween()
+	tw.tween_property(main_col, "modulate:a", 1.0, 0.55).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+	# Pastikan toast selalu di lapisan paling atas
+	ui.move_child(toast_lbl, -1)
 
 func _cur() -> int:
 	return me if online else active
+
+func _setup_ps_controls():
+	# Bersihkan kontrol lama bila _start dipanggil ulang
+	for k in buttons.keys():
+		if is_instance_valid(buttons[k]):
+			buttons[k].queue_free()
+	buttons.clear()
+	btn_styles.clear()
+	btn_pressed_styles.clear()
+	btn_touches.clear()
+	if is_instance_valid(stick_base):
+		stick_base.queue_free()
+
+	# --- Kiri Bawah: Analog Stick ala DualShock / PS ---
+	var sring = PSStickRing.new()
+	sring.custom_minimum_size = Vector2(210, 210)
+	sring.size = Vector2(210, 210)
+	sring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sring.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	sring.offset_left = 44
+	sring.offset_right = 254
+	sring.offset_top = -244
+	sring.offset_bottom = -34
+	ctrl_root.add_child(sring)
+	stick_base = sring
+	stick_max = 64.0
+
+	# --- Kanan Bawah: Diamond Button ala PlayStation ---
+	var pad = Control.new()
+	pad.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	pad.offset_left = -360
+	pad.offset_right = -24
+	pad.offset_top = -360
+	pad.offset_bottom = -24
+	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ctrl_root.add_child(pad)
+
+	var defs = [
+		# name, glyph, sublabel, offset_in_pad, size, color
+		["GANTI", "triangle", "GANTI", Vector2(126, 56), Vector2(88, 88), Color("66bb6a")],
+		["PUKUL", "square", "PUKUL", Vector2(34, 148), Vector2(88, 88), Color("f06292")],
+		["TENDANG", "circle", "TENDANG", Vector2(218, 148), Vector2(88, 88), Color("ef5350")],
+		["LOMPAT", "cross", "LOMPAT", Vector2(126, 240), Vector2(88, 88), Color("42a5f5")],
+	]
+	for d in defs:
+		var name_id: String = d[0]
+		if name_id == "GANTI" and online:
+			continue
+		var col: Color = d[5]
+		var sz: Vector2 = d[4]
+		var btn = Panel.new()
+		btn.position = d[3]
+		btn.size = sz
+		btn.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var nst = _make_box(Color(0.06, 0.08, 0.14, 0.62), Color(col.r, col.g, col.b, 0.85), int(sz.x * 0.5), 3, 6)
+		var pst = _make_box(Color(col.r * 0.45, col.g * 0.45, col.b * 0.45, 0.9), col.lightened(0.25), int(sz.x * 0.5), 4, 2)
+		btn.add_theme_stylebox_override("panel", nst)
+
+		var glyph = PSGlyph.new()
+		glyph.kind = d[1]
+		glyph.col = col.lightened(0.18)
+		glyph.stroke = 5.0
+		glyph.size = Vector2(sz.x, sz.y * 0.72)
+		glyph.position = Vector2(0, 6)
+		glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		btn.add_child(glyph)
+
+		var sub = Label.new()
+		sub.text = d[2]
+		sub.position = Vector2(0, sz.y * 0.62)
+		sub.size = Vector2(sz.x, 22)
+		sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		sub.add_theme_font_size_override("font_size", 11)
+		sub.add_theme_color_override("font_color", Color(1, 1, 1, 0.9))
+		sub.add_theme_constant_override("outline_size", 3)
+		sub.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+		sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		btn.add_child(sub)
+
+		pad.add_child(btn)
+		buttons[name_id] = btn
+		btn_styles[name_id] = nst
+		btn_pressed_styles[name_id] = pst
+
+	# --- Tombol Bahu R1: AKSI (tuas / bangun / cambuk / batarang) ---
+	var r1 = Panel.new()
+	r1.position = Vector2(210, -24)
+	r1.size = Vector2(114, 56)
+	r1.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var r1_col = Color("ffca28")
+	var r1_n = _make_box(Color(0.08, 0.10, 0.16, 0.72), Color(r1_col.r, r1_col.g, r1_col.b, 0.9), 20, 3, 6)
+	var r1_p = _make_box(Color(0.55, 0.40, 0.05, 0.92), Color("ffe082"), 20, 4, 2)
+	r1.add_theme_stylebox_override("panel", r1_n)
+	var r1_lbl = Label.new()
+	r1_lbl.text = "R1  AKSI"
+	r1_lbl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	r1_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	r1_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	r1_lbl.add_theme_font_size_override("font_size", 16)
+	r1_lbl.add_theme_color_override("font_color", Color("ffe082"))
+	r1_lbl.add_theme_constant_override("outline_size", 4)
+	r1_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	r1_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r1.add_child(r1_lbl)
+	pad.add_child(r1)
+	buttons["AKSI"] = r1
+	btn_styles["AKSI"] = r1_n
+	btn_pressed_styles["AKSI"] = r1_p
+
+func _set_btn_pressed(n: String, down: bool):
+	if not buttons.has(n):
+		return
+	var btn: Control = buttons[n]
+	btn.add_theme_stylebox_override("panel", btn_pressed_styles[n] if down else btn_styles[n])
+	btn.pivot_offset = btn.size * 0.5
+	btn.scale = Vector2(0.9, 0.9) if down else Vector2.ONE
+
+func _trigger_btn(n: String):
+	match n:
+		"AKSI":
+			_action()
+		"LOMPAT":
+			_jump()
+		"PUKUL":
+			_punch()
+		"TENDANG":
+			_kick()
+		"GANTI":
+			_switch()
 
 func _start(index: int):
 	me = index
 	active = index
 	playing = true
-	menu.hide()
+	menu_root.hide()
+	hud_panel.visible = true
 	info.visible = true
-	title_lbl.visible = false
-	sub_lbl.visible = false
-	guide_lbl.visible = false
-	keys_lbl.visible = false
-	toast_lbl.position.y = 204
+	toast_lbl.offset_top = -120
+	toast_lbl.offset_bottom = -78
 	stage_key = ""
 	for i in 2:
 		var p = players[i]
@@ -258,31 +659,7 @@ func _start(index: int):
 		p.set_meta("safe", p.position)
 	cooldown = 0.0
 	kick_cd = 0.0
-	var names = ["LOMPAT", "PUKUL", "TENDANG", "AKSI", "GANTI"]
-	var spots = [Vector2(160, 160), Vector2(300, 160), Vector2(440, 160), Vector2(230, 296), Vector2(370, 296)]
-	var vp = get_viewport().get_visible_rect().size
-	for i in names.size():
-		var n = names[i]
-		if n == "GANTI" and online:
-			continue
-		var l = Label.new()
-		l.text = n
-		l.size = Vector2(126, 126)
-		l.position = Vector2(vp.x - spots[i].x, vp.y - spots[i].y)
-		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		l.add_theme_font_size_override("font_size", 23 if n == "TENDANG" else 25)
-		l.add_theme_color_override("font_color", Color("fff8e1") if n != "AKSI" else Color("ffe082"))
-		l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.55))
-		l.add_theme_constant_override("outline_size", 5)
-		var style = StyleBoxFlat.new()
-		style.bg_color = Color(0.05, 0.08, 0.12, 0.34)
-		style.set_corner_radius_all(63)
-		style.border_color = Color(1.0, 0.9, 0.55, 0.34)
-		style.set_border_width_all(2)
-		l.add_theme_stylebox_override("normal", style)
-		ui.add_child(l)
-		buttons[n] = l
+	_setup_ps_controls()
 	if music and not music.playing:
 		music.play()
 	toast("Jelajahi Rimba & Kuil Kuno di barat, Kota Malam di timur. Cari 3 artefak LEGO!")
@@ -297,7 +674,7 @@ func _host():
 	var ips = Array(IP.get_local_addresses()).filter(func(a): return a.begins_with("192.168.") or a.begins_with("10.") or a.begins_with("172."))
 	toast("Menunggu HP 2... IP: " + ", ".join(ips))
 	toast_t = 3600.0
-	menu.hide()
+	menu_card.hide()
 
 func _join():
 	var peer = ENetMultiplayerPeer.new()
@@ -328,33 +705,61 @@ func _input(event):
 				_action()
 			KEY_C, KEY_Q, KEY_TAB:
 				_switch()
+	if event is InputEventJoypadButton and event.pressed:
+		match event.button_index:
+			JOY_BUTTON_A:
+				_jump()
+			JOY_BUTTON_X:
+				_punch()
+			JOY_BUTTON_B:
+				_kick()
+			JOY_BUTTON_Y:
+				_switch()
+			JOY_BUTTON_RIGHT_SHOULDER, JOY_BUTTON_START:
+				_action()
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			for n in buttons:
-				if buttons[n].get_global_rect().has_point(event.position):
-					match n:
-						"AKSI":
-							_action()
-						"LOMPAT":
-							_jump()
-						"PUKUL":
-							_punch()
-						"TENDANG":
-							_kick()
-						"GANTI":
-							_switch()
+				var r = buttons[n].get_global_rect().grow(14.0)
+				if r.has_point(event.position):
+					btn_touches[event.index] = n
+					_set_btn_pressed(n, true)
+					_trigger_btn(n)
 					return
-			if event.position.x < get_viewport().get_visible_rect().size.x / 2.0:
+			if event.position.x < get_viewport().get_visible_rect().size.x * 0.48 and stick_id == -1:
 				stick_id = event.index
-				stick_start = event.position
-		elif event.index == stick_id:
-			stick_id = -1
-			stick = Vector2.ZERO
+				if is_instance_valid(stick_base) and stick_base.get_global_rect().grow(55.0).has_point(event.position):
+					stick_start = stick_base.get_global_rect().get_center()
+				else:
+					stick_start = event.position
+				stick = ((event.position - stick_start) / stick_max).limit_length(1.0)
+				if is_instance_valid(stick_base):
+					stick_base.active = true
+					stick_base.knob_offset = stick * stick_max
+					stick_base.queue_redraw()
+		else:
+			if btn_touches.has(event.index):
+				_set_btn_pressed(btn_touches[event.index], false)
+				btn_touches.erase(event.index)
+			if event.index == stick_id:
+				stick_id = -1
+				stick = Vector2.ZERO
+				if is_instance_valid(stick_base):
+					stick_base.active = false
+					stick_base.knob_offset = Vector2.ZERO
+					stick_base.queue_redraw()
 	elif event is InputEventScreenDrag and event.index == stick_id:
-		stick = ((event.position - stick_start) / 100.0).limit_length(1.0)
+		stick = ((event.position - stick_start) / stick_max).limit_length(1.0)
+		if is_instance_valid(stick_base):
+			stick_base.knob_offset = stick * stick_max
+			stick_base.queue_redraw()
 
 func _move_input() -> Vector2:
 	var m = stick + Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
+	if m.length() < 0.08:
+		var joy = Vector2(Input.get_joy_axis(0, JOY_AXIS_LEFT_X), Input.get_joy_axis(0, JOY_AXIS_LEFT_Y))
+		if joy.length() > 0.18:
+			m = joy
 	if m.length() < 0.05:
 		var v = Vector2.ZERO
 		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
@@ -828,6 +1233,11 @@ func _physics_process(delta: float):
 		if toast_t <= 0.0:
 			toast_lbl.text = ""
 	if not playing:
+		if is_instance_valid(cam):
+			var orbit_ang = clock * 0.16
+			var center = world.spawn_pos + Vector3(0, 1.4, -1.0)
+			cam.position = center + Vector3(sin(orbit_ang) * 14.0, 9.8 + sin(clock * 0.35) * 0.6, cos(orbit_ang) * 13.5)
+			cam.look_at(center, Vector3.UP)
 		return
 	cooldown -= delta
 	kick_cd -= delta
