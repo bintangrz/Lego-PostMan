@@ -27,6 +27,12 @@ var menu: Control
 var preview: Node3D
 var paused := false
 var result_wait := 0.0
+var mode := "biasa"      # biasa, turnamen, waktu
+var cup_round := 0
+var cup_points := {}     # nama -> poin
+var reward_text := ""
+const PRIZE = [150, 110, 80, 60, 45, 35]
+const CUP_POINTS = [10, 7, 5, 3, 2, 1]
 var cars: Array = []
 var track: Node3D
 var world: Node3D
@@ -67,7 +73,7 @@ func _ready():
 	ui.add_child(menu)
 	multiplayer.connected_to_server.connect(func():
 		state = "lobby"
-		_register.rpc_id(1, Settings.data["mobil"], Settings.data["nama"])
+		_register.rpc_id(1, _mine())
 		menu.lobby())
 	multiplayer.connection_failed.connect(leave)
 	multiplayer.server_disconnected.connect(leave)
@@ -101,7 +107,7 @@ func set_preview(on: bool):
 func _make_preview():
 	preview = Car.new()
 	world.add_child(preview)
-	preview.setup(Settings.data["mobil"])
+	preview.setup(Settings.data["mobil"], Settings.paint(Settings.data["mobil"]))
 	preview.place(track, 6.0, 0.0)
 	preview.fancy = false
 
@@ -112,19 +118,40 @@ func car_changed():
 	_make_preview()
 	if state == "lobby":
 		if is_host():
-			lobby[1] = [Settings.data["mobil"], Settings.data["nama"]]
+			lobby[1] = _mine()
 			_tell_lobby()
 		else:
-			_register.rpc_id(1, Settings.data["mobil"], Settings.data["nama"])
+			_register.rpc_id(1, _mine())
 
 func show_track(id: int):
 	_load_world(id)
 
+func _mine() -> Array:
+	var car = Settings.data["mobil"]
+	return [car, Settings.data["nama"], Settings.paint(car)]
+
 func solo_start():
 	paused = false
-	_begin(_roster({1: [Settings.data["mobil"], Settings.data["nama"]]}), Settings.data["sirkuit"], Settings.data["putaran"], Settings.data["level"])
+	var id = Settings.data["sirkuit"]
+	if mode == "turnamen":
+		id = cup_round
+	var roster = _roster({1: _mine()})
+	if mode == "waktu":
+		roster = [roster[0]]
+	_begin(roster, id, Settings.data["putaran"], Settings.data["level"])
+
+func start_mode(which: String):
+	mode = which
+	cup_round = 0
+	cup_points = {}
+	solo_start()
+
+func next_round():
+	cup_round += 1
+	solo_start()
 
 func host_start():
+	mode = "biasa"
 	_begin.rpc(_roster(lobby), Settings.data["sirkuit"], Settings.data["putaran"], Settings.data["level"])
 
 func again():
@@ -151,7 +178,7 @@ func host():
 		info.text = "Gagal membuat room"
 		return
 	multiplayer.multiplayer_peer = peer
-	lobby = {1: [Settings.data["mobil"], Settings.data["nama"]]}
+	lobby = {1: _mine()}
 	lobby_names = [Settings.data["nama"]]
 	info.text = ""
 	state = "lobby"
@@ -195,7 +222,7 @@ func _lobby_names(names: Array):
 	menu.update_lobby(names)
 
 @rpc("any_peer", "reliable")
-func _register(kind: int, nama: String):
+func _register(data: Array):
 	if not multiplayer.is_server():
 		return
 	var id = multiplayer.get_remote_sender_id()
@@ -203,15 +230,15 @@ func _register(kind: int, nama: String):
 		if not lobby.has(id):
 			multiplayer.multiplayer_peer.disconnect_peer(id)
 		return
-	lobby[id] = [clampi(kind, 0, Car.LIST.size() - 1), nama.left(12)]
+	lobby[id] = [clampi(data[0], 0, Car.LIST.size() - 1), str(data[1]).left(12), clampi(data[2], 0, Car.PAINTS.size() - 1)]
 	_tell_lobby()
 
 func _roster(players: Dictionary) -> Array:
 	var list = []
 	for id in players:
-		list.append({"id": id, "kind": players[id][0], "name": players[id][1]})
+		list.append({"id": id, "kind": players[id][0], "name": players[id][1], "paint": players[id][2]})
 	while list.size() < SEATS:
-		list.append({"id": 0, "kind": list.size() % Car.LIST.size(), "name": NAMES[list.size()]})
+		list.append({"id": 0, "kind": list.size() % Car.LIST.size(), "name": NAMES[list.size()], "paint": 0})
 	return list
 
 # ---------- persiapan balapan ----------
@@ -246,7 +273,7 @@ func _begin(roster: Array, id: int, lap_count: int, level: int):
 		var r = roster[i]
 		var c = Car.new()
 		world.add_child(c)
-		c.setup(r["kind"])
+		c.setup(r["kind"], r["paint"])
 		c.index = i
 		c.owner_id = r["id"]
 		c.label = r["name"]
@@ -255,10 +282,12 @@ func _begin(roster: Array, id: int, lap_count: int, level: int):
 		c.place(track, track.size() - 3.0 - (i / 2) * 2.0, -3.0 if i % 2 == 0 else 3.0)
 		if r["id"] == my_id:
 			me = i
+			if not is_online():  # upgrade tidak dipakai saat multiplayer supaya adil
+				c.bonus = Settings.upgrades(r["kind"])
 		cars.append(c)
 	for c in cars:
 		c.dusty = id != 3
-	for k in [0.18, 0.43, 0.68, 0.9]:
+	for k in ([] if mode == "waktu" and not is_online() else [0.18, 0.43, 0.68, 0.9]):
 		for side in [-4.0, 0.0, 4.0]:
 			var p: Vector2 = track.at(track.size() * k, side)
 			var node = Lego.brick(world, Vector3(p.x, 1.1, p.y), Vector3(1.2, 1.2, 1.2), Color("ffca28"), true, true)
@@ -403,6 +432,7 @@ func _finish(i: int, time: float):
 	if i == me:
 		_play("menang")
 		result_wait = 2.0
+		_reward()
 
 # ---------- sinkronisasi posisi ----------
 @rpc("any_peer", "unreliable_ordered")
@@ -602,12 +632,47 @@ func _hud():
 	hud.set_text("ITEM", c.item if c.item != "" else "ITEM")
 	hud.set_text("SKILL", Car.LIST[c.kind]["skill"] if c.skill_cd <= 0.0 else "%d dtk" % ceili(c.skill_cd))
 
+# hadiah koin, rekor, dan poin turnamen setelah aku finis
+func _reward():
+	var list = _order()
+	var place = list.find(cars[me])
+	var online = is_online()
+	Settings.put("balapan", Settings.data["balapan"] + 1)
+	var lines = []
+	var key = "%d-%d" % [track_id, laps]
+	var best = Settings.data["rekor"].get(key, 0.0)
+	var time: float = cars[me].finish_time
+	if best == 0.0 or time < best:
+		Settings.data["rekor"][key] = time
+		Settings.put("rekor", Settings.data["rekor"])
+		lines.append("REKOR BARU: %.1f dtk!" % time)
+	var coins = 30 if mode == "waktu" and not online else PRIZE[place]
+	if mode != "waktu" and place == 0:
+		Settings.put("menang", Settings.data["menang"] + 1)
+	if mode == "turnamen" and not online:
+		for k in list.size():
+			cup_points[list[k].label] = cup_points.get(list[k].label, 0) + CUP_POINTS[k]
+		if cup_round == 3:
+			var top = cup_points.values().max()
+			if cup_points[cars[me].label] == top:
+				coins += 500
+				lines.append("JUARA TURNAMEN! Bonus 500 koin")
+	Settings.put("koin", Settings.data["koin"] + coins)
+	lines.append("+%d koin (total %d)" % [coins, Settings.data["koin"]])
+	reward_text = "\n".join(lines)
+
 func _rows() -> Array:
 	var lines = []
 	var list = _order()
 	for k in list.size():
 		var c = list[k]
 		lines.append("%d. %s%s  (%s)  %s" % [k + 1, c.label, "  ◄ KAMU" if c.index == me else "", Car.LIST[c.kind]["name"], "%.1f dtk" % c.finish_time if c.finish_time > 0.0 else "..."])
+	if mode == "turnamen" and not is_online():
+		var names = cup_points.keys()
+		names.sort_custom(func(a, b): return cup_points[a] > cup_points[b])
+		lines.append("\nKLASEMEN (balapan %d/4)" % (cup_round + 1))
+		lines.append("  |  ".join(names.map(func(n): return "%s %d" % [n, cup_points[n]])))
+	lines.append(reward_text)
 	return lines
 
 func _show_result():
@@ -623,7 +688,7 @@ func _menu_camera(delta: float):
 		preview.yaw += delta * 0.6
 		preview.show_now()
 		var at = preview.position
-		var centered = menu.screen in ["help", "settings"]
+		var centered = menu.screen in ["help", "settings", "records", "credits", "cup"]
 		cam.fov = 50
 		cam.position = at + Vector3(0, 3.0, 8.5)
 		cam.look_at(at + Vector3(0, 0.8, 0))
@@ -634,6 +699,7 @@ func _menu_camera(delta: float):
 		cam.look_at(Vector3(10, 0, -45))
 
 func _to_menu():
+	mode = "biasa"
 	_load_world(Settings.data["sirkuit"])
 	if hud:
 		hud.hide()

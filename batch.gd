@@ -1,7 +1,7 @@
 extends RefCounted
 ## Gabungkan ribuan balok diam menjadi sedikit mesh besar supaya FPS naik.
 
-const CHUNK = 28.0
+const CHUNK = 48.0
 
 static func merge(world: Node3D) -> void:
 	# Node yang dipegang variabel dunia (bergerak / bisa hilang) tidak disentuh

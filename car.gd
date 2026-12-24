@@ -10,10 +10,8 @@ const LIST = [
 	{"name": "Elang", "color": "8e24aa", "trim": "fafafa", "speed": 27.5, "accel": 14.0, "turn": 2.05, "skill": "PETIR", "desc": "Menyambar pembalap di depanmu"},
 ]
 const SKILL_WAIT = 14.0
-const MODELS = [
-	preload("res://assets/kenney/vehicle-truck-red.glb"), preload("res://assets/kenney/vehicle-truck-green.glb"),
-	preload("res://assets/kenney/vehicle-truck-yellow.glb"), preload("res://assets/kenney/vehicle-truck-purple.glb"),
-]
+const Model = preload("res://carmodel.gd")
+const PAINTS = ["", "d32f2f", "ff6f00", "fdd835", "43a047", "00acc1", "1e88e5", "8e24aa", "ec407a", "eceff1", "212121"]
 
 var index := 0       # urutan di balapan
 var kind := 0
@@ -35,6 +33,7 @@ var ram := 0.0
 var drift_charge := 0.0
 var lane := 0.0      # untuk komputer
 var lean := 0.0
+var bonus := [0, 0, 0]   # upgrade mesin, gas, ban
 var body: Node3D
 var wheels := []
 var bubble: MeshInstance3D
@@ -45,15 +44,13 @@ var fancy := true
 var dust: CPUParticles3D
 var dusty := false
 
-func setup(k: int) -> void:
+func setup(k: int, paint_id: int = 0) -> void:
 	kind = k
 	var d = LIST[k]
 	body = Node3D.new()
 	add_child(body)
-	var model: Node3D = MODELS[k].instantiate()
-	model.scale = Vector3.ONE * 1.25
-	body.add_child(model)
-	wheels = model.find_children("wheel*", "MeshInstance3D", true, false)
+	var color: Color = Color(LIST[k]["color"]) if paint_id <= 0 else Color(PAINTS[paint_id])
+	wheels = Model.build(body, k, color)
 	bubble = Lego.sph(self, Vector3(0, 1.0, 0), 2.2, Color(0.4, 0.8, 1.0))
 	var m = StandardMaterial3D.new()
 	m.albedo_color = Color(0.4, 0.8, 1.0, 0.3)
@@ -71,8 +68,11 @@ func setup(k: int) -> void:
 
 func _particles(color: Color, size: float, amount: int, rise: float) -> CPUParticles3D:
 	var p = CPUParticles3D.new()
-	var mesh = BoxMesh.new()
-	mesh.size = Vector3.ONE * size
+	var mesh = SphereMesh.new()
+	mesh.radius = size / 2.0
+	mesh.height = size
+	mesh.radial_segments = 8
+	mesh.rings = 4
 	var m = StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -111,7 +111,7 @@ func forward() -> Vector2:
 ## steer: -1 (kiri) .. 1 (kanan)
 func drive(delta: float, track, steer: float, brake: bool, drift: bool, scale: float = 1.0) -> void:
 	var d = LIST[kind]
-	var top: float = d["speed"] * scale
+	var top: float = d["speed"] * (1.0 + bonus[0] * 0.025) * scale
 	var off: float = pos.distance_to(track.points[seg])
 	if off > track.HALF + 0.8 and jump <= 0.0 and boost <= 0.0:
 		top *= 0.55
@@ -121,14 +121,14 @@ func drive(delta: float, track, steer: float, brake: bool, drift: bool, scale: f
 		top = 0.0
 	elif brake:
 		top *= 0.35
-	var rate: float = d["accel"] * (3.0 if boost > 0.0 else 1.0)
+	var rate: float = d["accel"] * (1.0 + bonus[1] * 0.08) * (3.0 if boost > 0.0 else 1.0)
 	if top < speed:
 		rate = 34.0 if (spin > 0.0 or brake) else 18.0
 	speed = move_toward(speed, top, rate * delta)
 	var grip := clampf(speed / 8.0, 0.0, 1.0)
 	lean = steer * grip
 	if spin <= 0.0:
-		yaw -= clampf(steer, -1.0, 1.0) * d["turn"] * (1.35 if drift else 1.0) * grip * delta
+		yaw -= clampf(steer, -1.0, 1.0) * d["turn"] * (1.0 + bonus[2] * 0.04) * (1.35 if drift else 1.0) * grip * delta
 	# drift lama = dorongan kecil saat dilepas
 	if drift and absf(steer) > 0.4 and speed > 14.0:
 		drift_charge += delta
@@ -171,7 +171,7 @@ func animate(delta: float) -> void:
 	body.position.y = sin(clampf(jump / 1.2, 0.0, 1.0) * PI) * 3.0
 	body.rotation.y = spin * TAU * 1.4
 	for w in wheels:
-		w.rotate_x(speed * delta / 0.45)
+		w.rotate_x(speed * delta / 0.55)
 	bubble.visible = shield > 0.0
 	flame.visible = boost > 0.0 or ram > 0.0
 	flame.scale.z = 1.0 + randf() * 0.5

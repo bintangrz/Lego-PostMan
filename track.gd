@@ -119,13 +119,13 @@ func _environment() -> void:
 	sm.ground_horizon_color = Color(look["horizon"])
 	sm.ground_bottom_color = Color(info["ground"]).darkened(0.5)
 	sky.sky_material = sm
-	sky.radiance_size = Sky.RADIANCE_SIZE_32
+	sky.radiance_size = Sky.RADIANCE_SIZE_64
 	e.background_mode = Environment.BG_SKY
 	e.sky = sky
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color("9db4e0")
 	e.ambient_light_energy = 0.42 if info["light"] > 0.5 else 0.75
-	e.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	e.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	e.fog_enabled = true
 	e.fog_light_color = Color(look["horizon"])
 	e.fog_density = 0.0025
@@ -149,14 +149,15 @@ func _speckle(a: Color, b: Color, freq: float) -> StandardMaterial3D:
 	var noise = FastNoiseLite.new()
 	noise.frequency = freq
 	noise.fractal_octaves = 3
-	var img = noise.get_seamless_image(128, 128)
+	var img = noise.get_seamless_image(256, 256)
 	img.convert(Image.FORMAT_RGB8)
-	for y in 128:
-		for x in 128:
+	for y in 256:
+		for x in 256:
 			img.set_pixel(x, y, a.lerp(b, clampf((img.get_pixel(x, y).r - 0.35) * 2.2, 0.0, 1.0)))
 	img.generate_mipmaps()
 	var m = StandardMaterial3D.new()
 	m.albedo_texture = ImageTexture.create_from_image(img)
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	m.uv1_triplanar = true
 	m.uv1_world_triplanar = true
 	m.uv1_scale = Vector3.ONE * 0.06
@@ -212,12 +213,7 @@ func _road(deco: Node3D) -> void:
 	_ribbon(deco, curb_a, Color(info["curb"]))
 	_ribbon(deco, curb_b, Color("fafafa"))
 	_ribbon(deco, line, Color("fafafa"))
-	for i in points.size():  # pagar balok di batas luar
-		if i % 2 == 0:
-			for side in [-WALL - 0.6, WALL + 0.6]:
-				var p: Vector2 = points[i] + normals[i] * side
-				if points[nearest(p)].distance_to(p) > WALL - 0.5:
-					Lego.brick(deco, Vector3(p.x, 0.35, p.y), Vector3(0.9, 0.7, 0.9), Color(info["curb"]) if (i / 2) % 2 == 0 else Color("fafafa"), false)
+	_rails(deco)
 	# garis start kotak-kotak dan gerbang
 	var t := tangent(0)
 	var yaw := atan2(t.x, t.y)
@@ -226,11 +222,7 @@ func _road(deco: Node3D) -> void:
 			var p: Vector2 = points[0] + normals[0] * (k + 0.5) + t * (row - 0.5)
 			var b = Lego.brick(deco, Vector3(p.x, 0.06, p.y), Vector3(1, 0.04, 1), Color.BLACK if (k + row) % 2 == 0 else Color.WHITE, false)
 			b.rotation.y = yaw
-	for side in [-HALF - 1.5, HALF + 1.5]:
-		var p: Vector2 = points[0] + normals[0] * side
-		Lego.brick(deco, Vector3(p.x, 3, p.y), Vector3(1.2, 6, 1.2), Color("d32f2f"), false)
-	var bar = Lego.brick(deco, Vector3(points[0].x, 6.4, points[0].y), Vector3(HALF * 2 + 4.2, 1.1, 0.8), Color("ffca28"), false)
-	bar.rotation.y = yaw
+	_gate(deco)
 
 func _scenery(deco: Node3D, index: int) -> void:
 	var rng = RandomNumberGenerator.new()
@@ -251,20 +243,15 @@ func _scenery(deco: Node3D, index: int) -> void:
 					Lego.brick(deco, at3 + Vector3(0, 1, 0), Vector3(4, 2, 2.4), [Color("1565c0"), Color("c62828"), Color("2e7d32")][rng.randi() % 3], false)
 					Lego.brick(deco, at3 + Vector3(0, 2.3, 0), Vector3(4.2, 0.3, 2.6), Color("eceff1"), false)
 				else:
-					Lego.brick(deco, at3 + Vector3(0, h / 2, 0), Vector3(0.6, h, 0.6), Color("8d6e63"), false)
-					for a in 4:
-						var leaf = Lego.brick(deco, at3 + Vector3(cos(a * PI / 2) * 1.3, h, sin(a * PI / 2) * 1.3), Vector3(2.6, 0.3, 0.9), Color("43a047"), false)
-						leaf.rotation.y = -a * PI / 2
+					_palm(deco, at3, h + 1.5, rng)
 			1:
 				if placed % 12 == 0:
 					for k in 5:
 						Lego.brick(deco, at3 + Vector3(0, k * 1.4 + 0.7, 0), Vector3(10 - k * 2, 1.4, 10 - k * 2), Color("e0b36a").darkened(k * 0.05), false)
 				elif placed % 2 == 0:
-					Lego.brick(deco, at3 + Vector3(0, h / 2, 0), Vector3(0.8, h, 0.8), Color("558b2f"), false)
-					Lego.brick(deco, at3 + Vector3(0.9, h * 0.6, 0), Vector3(1.2, 0.5, 0.5), Color("558b2f"), false)
-					Lego.brick(deco, at3 + Vector3(1.4, h * 0.6 + 0.7, 0), Vector3(0.5, 1.2, 0.5), Color("558b2f"), false)
+					_cactus(deco, at3, h)
 				else:
-					Lego.brick(deco, at3 + Vector3(0, h / 4, 0), Vector3(h, h / 2, h * 0.8), Color("a1673f"), false)
+					_rock(deco, at3, h, Color("b5764a"), rng)
 			2:
 				if placed % 10 == 0:
 					Lego.brick(deco, at3 + Vector3(0, 1.5, 0), Vector3(7, 3, 5), Color("8a8f78"), false)
@@ -303,16 +290,7 @@ func _extras(deco: Node3D) -> void:
 		var base: Vector2 = points[3] + normals[3] * side * (WALL + 4.0)
 		if not _free_spot(base, WALL + 2.0):
 			continue
-		for row in 4:
-			var p: Vector2 = base + normals[3] * side * row * 1.3
-			_flat(deco, Vector3(p.x, 0.5 + row * 0.5, p.y), Vector3(1.3, 1.0 + row, 12), "90a4ae").rotation.y = yaw
-			for k in 9:
-				var q: Vector2 = p + t * (k * 1.25 - 5.0)
-				var y := 1.0 + row
-				_flat(deco, Vector3(q.x, y + 0.35, q.y), Vector3(0.6, 0.7, 0.6), ["e53935", "1e88e5", "43a047", "fdd835", "8e24aa"][rng.randi() % 5])
-				_flat(deco, Vector3(q.x, y + 0.9, q.y), Vector3(0.45, 0.4, 0.45), "f2c14e")
-		var roof: Vector2 = base + normals[3] * side * 2.0
-		_flat(deco, Vector3(roof.x, 7.0, roof.y), Vector3(6, 0.3, 13), "d32f2f").rotation.y = yaw
+		_stand(deco, base, normals[3] * side, t, rng)
 	for i in range(0, n, 7):
 		var side := 1.0 if (i / 7) % 2 == 0 else -1.0
 		var p: Vector2 = points[i] + normals[i] * side * (WALL + 2.2)
@@ -348,8 +326,9 @@ func _extras(deco: Node3D) -> void:
 			for j in 6:
 				_flat(deco, p + Vector3(rng.randf_range(-20, 20), rng.randf_range(-6, 25), rng.randf_range(-20, 20)), Vector3.ONE * 0.45, "ffffff", true)
 		else:
+			var white := Model.mat(Color("ffffff"), 0.0, 1.0, true)
 			for j in 4:
-				_flat(deco, p + Vector3(j * 4.0 - 6.0, rng.randf_range(-0.8, 1.6), rng.randf_range(-2, 2)), Vector3(rng.randf_range(5, 8), rng.randf_range(2, 3.5), rng.randf_range(4, 6)), "ffffff", true)
+				Model.ball(deco, p + Vector3(j * 3.6 - 5.4, rng.randf_range(-0.6, 1.2), rng.randf_range(-2, 2)), Vector3(7.0, rng.randf_range(2.8, 4.6), 5.5), white)
 	if index == 3:
 		Lego.sph(deco, Vector3(-60, 55, -190), 9.0, Color("fff8e1"), true)
 	# semak, batu, dan detail kecil
@@ -358,13 +337,14 @@ func _extras(deco: Node3D) -> void:
 		var p := Vector2(rng.randf_range(-100, 120), rng.randf_range(-130, 24))
 		if not _free_spot(p, WALL + 1.6):
 			continue
-		var s := rng.randf_range(0.35, 1.1)
-		_flat(deco, Vector3(p.x, s * 0.3, p.y), Vector3(s, s * 0.6, s), bits[rng.randi() % 3])
+		var s := rng.randf_range(0.5, 1.4)
+		_rock(deco, Vector3(p.x, 0, p.y), s, Color(bits[rng.randi() % 3]), rng)
+	_grass(deco)
 	# tengara tiap sirkuit
 	match index:
 		0:
 			for k in 9:
-				_flat(deco, Vector3(108, 1.5 + k * 3.0, -82), Vector3(6 - k * 0.3, 3, 6 - k * 0.3), "e53935" if k % 2 == 0 else "fafafa")
+				Lego.cyl(deco, Vector3(108, 1.5 + k * 3.0, -82), 3.0 - k * 0.15, 3.0, Color("e53935") if k % 2 == 0 else Color("fafafa"))
 			_flat(deco, Vector3(108, 29, -82), Vector3(3, 2.4, 3), "fff59d", true)
 			for k in 3:
 				var x := -50.0 + k * 55.0
@@ -475,3 +455,196 @@ func _ramps() -> void:
 		for x in [-2.4, 0.0, 2.4]:
 			var stripe = Lego.brick(holder, Vector3(x, 0.53, 0), Vector3(0.6, 0.06, 3.2), Color("ffca28"), false, true)
 			stripe.rotation.x = -0.2
+
+# ---------- benda halus pinggir lintasan ----------
+const Model = preload("res://carmodel.gd")
+
+func _rails(deco: Node3D) -> void:
+	var red := Model.mat(Color(info["curb"]), 0.3, 0.35)
+	var white := Model.mat(Color("eceff1"), 0.6, 0.3)
+	var post := Model.mat(Color("78909c"), 0.7, 0.35)
+	for i in points.size():
+		var j := (i + 1) % points.size()
+		for side in [-WALL - 0.7, WALL + 0.7]:
+			var a: Vector2 = points[i] + normals[i] * side
+			var b: Vector2 = points[j] + normals[j] * side
+			if points[nearest(a)].distance_to(a) < WALL - 0.4:
+				continue
+			var m := red if (i / 2) % 2 == 0 else white
+			Model.tube(deco, Vector3(a.x, 0.75, a.y), Vector3(b.x, 0.75, b.y), 0.16, m)
+			Model.tube(deco, Vector3(a.x, 0.4, a.y), Vector3(b.x, 0.4, b.y), 0.09, white)
+			Model.tube(deco, Vector3(a.x, 0, a.y), Vector3(a.x, 0.85, a.y), 0.11, post)
+
+func _palm(deco: Node3D, at3: Vector3, h: float, rng: RandomNumberGenerator) -> void:
+	var trunk := Model.mat(Color("9c6b43"), 0.0, 0.9)
+	var bend := Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1))
+	var last := at3
+	for k in 6:
+		var t := (k + 1) / 6.0
+		var next: Vector3 = at3 + bend * t * t + Vector3(0, h * t, 0)
+		Model.tube(deco, last, next, 0.36 - k * 0.035, trunk)
+		last = next
+	var st = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for k in 8:
+		var a := TAU * k / 8.0 + rng.randf() * 0.3
+		var out := Vector3(cos(a), 0, sin(a))
+		var side := Vector3(-out.z, 0, out.x)
+		var prev := last
+		var width := 0.15
+		for j in 6:
+			var t := (j + 1) / 6.0
+			var mid := last + out * t * 3.4 + Vector3(0, sin(t * PI) * 1.0 - t * t * 1.4, 0)
+			var w := sin(t * PI) * 0.6 + 0.02
+			for v in [prev - side * width, mid - side * w, mid + side * w, prev - side * width, mid + side * w, prev + side * width]:
+				st.set_normal(Vector3.UP)
+				st.add_vertex(v)
+			prev = mid
+			width = w
+	var leaf := Model.mat(Color("2e9e4a"), 0.0, 0.7)
+	leaf.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var mi = MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = leaf
+	deco.add_child(mi)
+	for k in 3:
+		Model.ball(deco, last + Vector3(cos(k * 2.1) * 0.35, -0.3, sin(k * 2.1) * 0.35), Vector3.ONE * 0.5, Model.mat(Color("6d4c2f"), 0.0, 0.6))
+
+func _cactus(deco: Node3D, at3: Vector3, h: float) -> void:
+	var green := Model.mat(Color("4f8a3c"), 0.0, 0.75)
+	Model.tube(deco, at3, at3 + Vector3(0, h, 0), 0.45, green)
+	Model.ball(deco, at3 + Vector3(0, h, 0), Vector3.ONE * 0.9, green)
+	for side in [-1.0, 1.0]:
+		var y: float = h * (0.45 if side < 0 else 0.62)
+		var elbow := at3 + Vector3(side * 1.1, y, 0)
+		Model.tube(deco, at3 + Vector3(0, y, 0), elbow, 0.25, green)
+		Model.tube(deco, elbow, elbow + Vector3(0, h * 0.3, 0), 0.25, green)
+		for p in [elbow, elbow + Vector3(0, h * 0.3, 0)]:
+			Model.ball(deco, p, Vector3.ONE * 0.5, green)
+
+func _rock(deco: Node3D, at3: Vector3, size: float, color: Color, rng: RandomNumberGenerator) -> void:
+	var s = SphereMesh.new()
+	s.radius = 0.5
+	s.height = 1.0
+	s.radial_segments = 9
+	s.rings = 5
+	for k in 2:
+		var mi = MeshInstance3D.new()
+		mi.mesh = s
+		mi.material_override = Model.mat(color.darkened(0.08 * k), 0.0, 0.85)
+		var sc := size * (1.0 - k * 0.4)
+		mi.position = at3 + Vector3(k * size * 0.45, sc * 0.2, k * size * 0.2)
+		mi.scale = Vector3(sc * rng.randf_range(0.9, 1.4), sc * rng.randf_range(0.6, 0.9), sc)
+		mi.rotation.y = rng.randf() * TAU
+		deco.add_child(mi)
+
+# rumput ribuan helai, satu panggilan gambar per petak
+func _grass(deco: Node3D) -> void:
+	if index == 3:
+		return
+	var st = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for k in 5:
+		var a := TAU * k / 5.0
+		var side := Vector3(cos(a), 0, sin(a)) * 0.07
+		var lean := Vector3(-side.z, 0, side.x) * 2.5
+		for v in [-side + lean * 0.3, side + lean * 0.3, lean + Vector3(0, 0.55 + 0.12 * (k % 3), 0)]:
+			st.set_normal(Vector3.UP)
+			st.add_vertex(v)
+	var blade := st.commit()
+	var color: Color = [Color("8a9a4a"), Color("a88a42"), Color("5fae45")][index]
+	var m := Model.mat(color, 0.0, 0.9)
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var rng = RandomNumberGenerator.new()
+	rng.seed = 77
+	var cells := {}
+	for i in points.size():
+		for k in [14, 10, 26][index]:
+			var side := -1.0 if rng.randf() < 0.5 else 1.0
+			var p: Vector2 = points[i] + normals[i] * side * rng.randf_range(HALF + 1.2, WALL + 9.0) + tangent(i) * rng.randf_range(-1.5, 1.5)
+			if points[nearest(p)].distance_to(p) < HALF + 1.0:
+				continue
+			var key := Vector2i(floori(p.x / 40.0), floori(p.y / 40.0))
+			if not cells.has(key):
+				cells[key] = []
+			cells[key].append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.7, 1.5)), Vector3(p.x, 0, p.y)))
+	for key in cells:
+		var mm = MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = blade
+		mm.instance_count = cells[key].size()
+		for k in cells[key].size():
+			mm.set_instance_transform(k, cells[key][k])
+		var mmi = MultiMeshInstance3D.new()
+		mmi.name = "rumput"
+		mmi.multimesh = mm
+		mmi.material_override = m
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mmi.visibility_range_end = 90.0
+		add_child(mmi)
+
+func _gate(deco: Node3D) -> void:
+	var t := tangent(0)
+	var red := Model.mat(Color("d32f2f"), 0.5, 0.25)
+	var gold := Model.mat(Color("ffca28"), 0.6, 0.25)
+	var steel := Model.mat(Color("cfd8dc"), 0.9, 0.25)
+	var feet := []
+	for side in [-HALF - 1.5, HALF + 1.5]:
+		var p: Vector2 = points[0] + normals[0] * side
+		var base := Vector3(p.x, 0, p.y)
+		Model.tube(deco, base, base + Vector3(0, 6.4, 0), 0.5, red)
+		Model.tube(deco, base, base + Vector3(0, 0.7, 0), 0.8, steel)
+		Model.ball(deco, base + Vector3(0, 7.0, 0), Vector3.ONE * 1.3, gold)
+		feet.append(base)
+	# lengkungan ganda di atas lintasan
+	for offset in [0.0, 0.9]:
+		var last: Vector3 = feet[0] + Vector3(0, 5.4 + offset, 0)
+		for k in range(1, 17):
+			var f := k / 16.0
+			var next: Vector3 = feet[0].lerp(feet[1], f) + Vector3(0, 5.4 + offset + sin(f * PI) * 1.8, 0)
+			Model.tube(deco, last, next, 0.3, gold if offset > 0.0 else red)
+			Model.ball(deco, next, Vector3.ONE * 0.6, gold if offset > 0.0 else red)
+			last = next
+	var title := Label3D.new()
+	title.text = "POSTMAN RACING"
+	title.font_size = 150
+	title.outline_size = 40
+	title.pixel_size = 0.008
+	title.modulate = Color("ffffff")
+	title.outline_modulate = Color("0d2a55")
+	title.position = Vector3(points[0].x, 8.9, points[0].y) - Vector3(t.x, 0, t.y) * 0.4
+	title.rotation.y = atan2(t.x, t.y) + PI
+	add_child(title)
+
+# tribun bertingkat dengan penonton bulat dan atap lengkung
+func _stand(deco: Node3D, base: Vector2, out: Vector2, t: Vector2, rng: RandomNumberGenerator) -> void:
+	var yaw := atan2(t.x, t.y)
+	var shirts := ["e53935", "1e88e5", "43a047", "fdd835", "8e24aa", "fafafa"]
+	var skin := Model.mat(Color("f2b98a"), 0.0, 0.8)
+	for row in 4:
+		var p: Vector2 = base + out * row * 1.3
+		_flat(deco, Vector3(p.x, 0.5 + row * 0.5, p.y), Vector3(1.3, 1.0 + row, 12), "b0bec5").rotation.y = yaw
+		var edge: Vector2 = p - out * 0.65
+		var ends := Vector3(t.x, 0, t.y) * 6.0
+		var mid := Vector3(edge.x, 1.0 + row, edge.y)
+		Model.tube(deco, mid - ends, mid + ends, 0.1, Model.mat(Color("1565c0"), 0.5, 0.3))
+		for k in 9:
+			var q: Vector2 = p + t * (k * 1.25 - 5.0 + rng.randf_range(-0.2, 0.2))
+			var at3 := Vector3(q.x, 1.0 + row, q.y)
+			Model.ball(deco, at3 + Vector3(0, 0.4, 0), Vector3(0.65, 0.95, 0.65), Model.mat(Color(shirts[rng.randi() % shirts.size()]), 0.0, 0.7))
+			Model.ball(deco, at3 + Vector3(0, 1.08, 0), Vector3.ONE * 0.48, skin)
+	var red := Model.mat(Color("d32f2f"), 0.4, 0.3)
+	var white := Model.mat(Color("fafafa"), 0.3, 0.35)
+	var along := Vector3(t.x, 0, t.y)
+	var back := Vector3(out.x, 0, out.y)
+	var centre := Vector3(base.x, 0, base.y)
+	for e in [-6.4, 0.0, 6.4]:
+		var foot: Vector3 = centre + along * e + back * 5.0
+		Model.tube(deco, foot, foot + Vector3(0, 7.2, 0), 0.22, white)
+	for k in 11:  # atap bergaris
+		var last: Vector3 = centre + along * (k * 1.2 - 6.0) + back * 5.2 + Vector3(0, 7.2, 0)
+		for j in range(1, 5):
+			var f := j / 4.0
+			var next: Vector3 = centre + along * (k * 1.2 - 6.0) + back * (5.2 - f * 6.0) + Vector3(0, 7.2 + sin(f * PI) * 0.8 - f * 0.6, 0)
+			Model.tube(deco, last, next, 0.62, red if k % 2 == 0 else white)
+			last = next

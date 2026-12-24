@@ -2,7 +2,7 @@ extends RefCounted
 ## Setting grafik: Hemat / Sedang / Tinggi, disimpan di HP.
 
 const FILE = "user://grafik.cfg"
-const NAMES = ["HEMAT", "SEDANG", "TINGGI"]
+const NAMES = ["HEMAT", "SEDANG", "HD"]
 
 static func level() -> int:
 	var c = ConfigFile.new()
@@ -23,8 +23,9 @@ static func cycle(scene: Node) -> String:
 static func apply(scene: Node) -> void:
 	var q = level()
 	var vp = scene.get_viewport()
-	vp.scaling_3d_scale = [0.6, 0.9, 1.0][q]
-	vp.msaa_3d = Viewport.MSAA_2X if q == 2 else Viewport.MSAA_DISABLED
+	vp.scaling_3d_scale = [0.65, 1.0, 1.0][q]
+	vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][q]
+	RenderingServer.directional_shadow_atlas_set_size([1024, 2048, 4096][q], true)
 	Engine.max_fps = [30, 60, 60][q]
 	var cam = vp.get_camera_3d()
 	if cam:
@@ -44,6 +45,8 @@ static func _walk(n: Node, q: int, keep_lights: bool) -> void:
 		n.directional_shadow_max_distance = 35.0 if q == 1 else 80.0
 	elif (n is OmniLight3D or n is SpotLight3D) and not keep_lights:
 		_set_if(n, "visible", q == 2)
+	elif n is MultiMeshInstance3D and n.name.begins_with("rumput"):
+		n.visible = q > 0
 	elif n is WorldEnvironment and n.environment:
 		_set_if(n.environment, "adjustment_enabled", q > 0)
 		for prop in ["glow_enabled", "ssao_enabled", "ssil_enabled", "ssr_enabled", "volumetric_fog_enabled"]:

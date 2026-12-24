@@ -85,6 +85,7 @@ func _button(parent: Node, text: String, action: Callable, primary := false) -> 
 		b.add_theme_stylebox_override("normal", _flat(Color("e65100"), GOLD))
 		b.add_theme_stylebox_override("hover", _flat(Color("f57c00"), Color.WHITE))
 		b.add_theme_font_size_override("font_size", 28)
+	b.add_theme_color_override("font_disabled_color", Color("b0bec5"))
 	b.pressed.connect(func():
 		game._play("klik")
 		action.call())
@@ -126,14 +127,27 @@ func home() -> void:
 	game.set_preview(true)
 	_page("home", "")
 	_text(box, "POSTMAN", 62, GOLD)
-	_text(box, "★ OFF-ROAD RACING ★", 26, Color("4fc3f7"))
-	_button(box, "BALAPAN", tracks, true)
+	_text(box, "★ OFF-ROAD RACING ★", 22, Color("4fc3f7"))
+	_button(box, "BALAPAN CEPAT", func():
+		game.mode = "biasa"
+		tracks(), true)
+	var m = _row(box)
+	_button(m, "TURNAMEN", cup_page)
+	_button(m, "LOMBA WAKTU", func():
+		game.mode = "waktu"
+		tracks())
 	_button(box, "MULTIPLAYER", multiplayer_page)
-	_button(box, "GARASI", garage)
+	var g = _row(box)
+	_button(g, "GARASI", garage)
+	_button(g, "BENGKEL", shop)
+	var k = _row(box)
+	_button(k, "REKOR", records)
+	_button(k, "KREDIT", credits)
+	_button(k, "KELUAR", func(): get_tree().quit())
 	var h = _row(box)
 	_button(h, "PENGATURAN", settings_page)
 	_button(h, "CARA MAIN", help_page)
-	_text(box, "Halo, %s!  Mobilmu: %s" % [Settings.data["nama"], Car.LIST[Settings.data["mobil"]]["name"]], 17)
+	_text(box, "%s  •  %s  •  %d koin" % [Settings.data["nama"], Car.LIST[Settings.data["mobil"]]["name"], Settings.data["koin"]], 17)
 
 func garage() -> void:
 	game.set_preview(true)
@@ -151,6 +165,13 @@ func garage() -> void:
 	var desc = _text(box, d["desc"], 17)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc.custom_minimum_size.x = 400
+	var paint = Settings.paint(Settings.data["mobil"])
+	_button(box, "WARNA: %s" % ("ASLI" if paint == 0 else "#%d" % paint), func():
+		var all = Settings.data["warna"]
+		all[Settings.data["mobil"]] = (paint + 1) % Car.PAINTS.size()
+		Settings.put("warna", all)
+		game.car_changed()
+		garage())
 	_button(box, "PAKAI MOBIL INI", _back, true)
 
 func _car(step: int) -> void:
@@ -213,7 +234,7 @@ func tracks() -> void:
 		tracks())
 	var go = _row(box)
 	_button(go, "KEMBALI", lobby if online else home)
-	_button(go, "MULAI BALAPAN!", game.host_start if online else game.solo_start, true)
+	_button(go, "MULAI BALAPAN!", game.host_start if online else func(): game.start_mode(game.mode), true)
 
 func multiplayer_page() -> void:
 	game.set_preview(true)
@@ -296,9 +317,12 @@ func pause_page() -> void:
 
 func results(rows: Array) -> void:
 	_page("results", "HASIL BALAPAN", 620, true)
-	var table = _text(box, "\n".join(rows), 24)
+	var table = _text(box, "\n".join(rows), 20)
 	table.name = "tabel"
-	if game.is_host():
+	if game.mode == "turnamen" and not game.is_online():
+		if game.cup_round < 3:
+			_button(box, "BALAPAN BERIKUTNYA", game.next_round, true)
+	elif game.is_host():
 		_button(box, "BALAP LAGI", game.again, true)
 	else:
 		_text(box, "Menunggu pembuat room...", 18, GOLD)
@@ -308,3 +332,53 @@ func set_results(rows: Array) -> void:
 	var t = box.get_node_or_null("tabel") if screen == "results" else null
 	if t:
 		t.text = "\n".join(rows)
+
+func cup_page() -> void:
+	_page("cup", "TURNAMEN", 560, true)
+	_text(box, "4 balapan berurutan: Pantai, Gurun, Hutan, Kota.\nPoin dijumlahkan. Juara dapat bonus 500 koin.", 19)
+	_button(box, "PUTARAN: %d" % Settings.data["putaran"], func():
+		Settings.put("putaran", {1: 3, 3: 5, 5: 1}.get(Settings.data["putaran"], 3))
+		cup_page())
+	_button(box, "LAWAN: " + LEVELS[Settings.data["level"]], func():
+		Settings.put("level", (Settings.data["level"] + 1) % 3)
+		cup_page())
+	_button(box, "MULAI TURNAMEN", func(): game.start_mode("turnamen"), true)
+	_button(box, "KEMBALI", home)
+
+func shop() -> void:
+	game.set_preview(true)
+	_page("shop", "BENGKEL")
+	var car = Settings.data["mobil"]
+	_text(box, "%s  •  %d koin" % [Car.LIST[car]["name"], Settings.data["koin"]], 21)
+	var levels = Settings.upgrades(car)
+	for i in 3:
+		var lv: int = levels[i]
+		var price = 100 * (lv + 1)
+		var title: String = ["MESIN", "GAS", "BAN"][i]
+		var b = _button(box, "%s  %s  %s" % [title, "■".repeat(lv) + "□".repeat(5 - lv), "MAKS" if lv >= 5 else "%d koin" % price], func():
+			var all = Settings.data["upgrade"]
+			var now: Array = Settings.upgrades(car).duplicate()
+			now[i] += 1
+			all[car] = now
+			Settings.put("upgrade", all)
+			Settings.put("koin", Settings.data["koin"] - price)
+			shop())
+		b.disabled = lv >= 5 or Settings.data["koin"] < price
+	_text(box, "Upgrade berlaku di mode satu pemain", 16)
+	_button(box, "KEMBALI", home, true)
+
+func records() -> void:
+	_page("records", "REKOR", 640, true)
+	_text(box, "Balapan: %d    Menang: %d    Koin: %d" % [Settings.data["balapan"], Settings.data["menang"], Settings.data["koin"]], 20, Color("4fc3f7"))
+	for i in Track.LIST.size():
+		var parts = []
+		for n in [1, 3, 5]:
+			var t = Settings.data["rekor"].get("%d-%d" % [i, n], 0.0)
+			parts.append("%dx: %s" % [n, "-" if t == 0.0 else "%.1f dtk" % t])
+		_text(box, "%s\n%s" % [Track.LIST[i]["name"], "    ".join(parts)], 19)
+	_button(box, "KEMBALI", home, true)
+
+func credits() -> void:
+	_page("credits", "KREDIT", 620, true)
+	_text(box, "PostMan Racing\n\nPemandangan: Kenney dan KayKit (Kay Lousberg), lisensi CC0\nMesin game: Godot Engine", 19)
+	_button(box, "KEMBALI", home, true)
